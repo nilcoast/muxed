@@ -71,6 +71,7 @@ fn main() {
 EOF
 
 cat >> "${DEMO_HOME}/.bashrc" <<EOF
+export TERM=xterm-256color
 export ZELLIJ_SOCKET_DIR=${SOCK_DIR}
 export ZELLIJ_CONFIG_FILE=${DEMO_HOME}/.config/zellij/config.kdl
 export ZELLIJ_CONFIG_DIR=${DEMO_HOME}/.config/zellij
@@ -78,6 +79,7 @@ export PS1='demo:\w\$ '
 EOF
 
 cat > "${DEMO_HOME}/.ssh_env" <<EOF
+TERM=xterm-256color
 ZELLIJ_SOCKET_DIR=${SOCK_DIR}
 ZELLIJ_CONFIG_FILE=${DEMO_HOME}/.config/zellij/config.kdl
 ZELLIJ_CONFIG_DIR=${DEMO_HOME}/.config/zellij
@@ -99,7 +101,6 @@ PubkeyAuthentication no
 PermitRootLogin no
 AllowUsers demo
 AllowTcpForwarding yes
-PermitOpen none
 AllowStreamLocalForwarding yes
 PermitUserEnvironment yes
 MaxSessions 32
@@ -109,6 +110,7 @@ StrictModes no
 EOF
 
 su - "${DEMO_USER}" -c "
+export TERM=xterm-256color
 export ZELLIJ_SOCKET_DIR='${SOCK_DIR}'
 export ZELLIJ_CONFIG_FILE='${DEMO_HOME}/.config/zellij/config.kdl'
 export ZELLIJ_CONFIG_DIR='${DEMO_HOME}/.config/zellij'
