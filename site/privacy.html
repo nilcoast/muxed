@@ -3,55 +3,42 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MUXED-PRIVACY(1)</title>
+  <title>muxed privacy</title>
   <meta name="description" content="Privacy policy for Muxed iOS SSH client.">
-  <link rel="stylesheet" href="style.css?v=2">
+  <link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
   <header>
-    <span>MUXED-PRIVACY(1)</span>
+    <a href="./">muxed.nilcoast.com</a>
     <nav aria-label="Primary">
       <a href="./">muxed(1)</a>
+      <a href="support.html">support</a>
       <a href="https://github.com/nilcoast/muxed">github</a>
     </nav>
   </header>
 
   <main>
     <section>
-      <h1>NAME</h1>
-      <p>privacy — data handling in Muxed</p>
-    </section>
-
-    <section>
-      <h2>SUMMARY</h2>
+      <h1>privacy</h1>
       <p>
-        Muxed collects no data. No account, no relay server, no analytics, no
-        crash-reporting SDK.
+        Muxed collects nothing. It has no account, relay, or telemetry— traffic
+        goes straight from your phone to the SSH hosts you configure.
       </p>
     </section>
 
     <section>
-      <h2>LOCAL STORAGE</h2>
+      <h2>ON DEVICE</h2>
       <ul>
-        <li>Host entries and last-visited session/tab/pane state live in iOS <code>UserDefaults</code>.</li>
-        <li>Device Ed25519 keys, imported SSH keys, SSH passwords, and TOFU host key fingerprints live in the iOS Keychain.</li>
+        <li>Saved hosts and last-visited session/tab/pane positions stay in iOS <code>UserDefaults</code>.</li>
+        <li>Generated Ed25519 device keys, imported SSH keys, passwords, and TOFU host fingerprints stay in the iOS Keychain.</li>
       </ul>
-    </section>
-
-    <section>
-      <h2>NETWORK</h2>
-      <p>
-        Connections go directly from the device to the SSH hosts you configure.
-        No traffic passes through nilcoast servers or third parties.
-      </p>
     </section>
 
     <section>
       <h2>CAMERA &amp; PHOTOS</h2>
       <p>
-        Camera and Photo Library access is requested only when you explicitly
-        attach an image. Images are uploaded straight to your SSH host over
-        SSH/SFTP.
+        Only requested if you attach an image in a session. Files go straight
+        to your configured host over SSH.
       </p>
     </section>
 
@@ -63,7 +50,7 @@
 
   <footer>
     <span><a href="./">muxed.nilcoast.com</a></span>
-    <span>MUXED-PRIVACY(1)</span>
+    <span><a href="https://github.com/nilcoast/muxed">github</a></span>
   </footer>
 </body>
 </html>

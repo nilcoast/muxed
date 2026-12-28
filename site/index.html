@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MUXED(1)</title>
-  <meta name="description" content="iOS SSH client for existing zellij and tmux sessions. No host server or daemon.">
-  <link rel="stylesheet" href="style.css?v=2">
+  <title>muxed(1)</title>
+  <meta name="description" content="iOS SSH client for existing zellij and tmux sessions. No host daemon.">
+  <link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
   <header>
-    <span>MUXED(1)</span>
+    <a href="./">muxed.nilcoast.com</a>
     <nav aria-label="Primary">
       <a href="https://github.com/nilcoast/muxed">github</a>
       <a href="support.html">support</a>
@@ -20,17 +20,17 @@
 
   <main>
     <section>
-      <h1>NAME</h1>
-      <p>muxed — iOS SSH client for existing <a href="https://zellij.dev">zellij</a> and <a href="https://github.com/tmux/tmux">tmux</a> sessions</p>
-    </section>
-
-    <section>
-      <h2>LINKS</h2>
+      <h1>muxed(1)</h1>
+      <p>
+        iOS SSH client for existing
+        <a href="https://zellij.dev">zellij</a> and
+        <a href="https://github.com/tmux/tmux">tmux</a> sessions.
+      </p>
       <p>
         <a href="mailto:erik@nilcoast.com?subject=Muxed%20TestFlight">TestFlight invite</a>
-        &nbsp;·&nbsp;
+        &nbsp;/&nbsp;
         <a href="https://github.com/nilcoast/muxed">source (MIT)</a>
-        &nbsp;·&nbsp;
+        &nbsp;/&nbsp;
         <a href="https://github.com/nilcoast/muxed/releases">CLI releases</a>
       </p>
     </section>
@@ -47,18 +47,17 @@
   v
 your box: zellij socket  or  tmux -C</code></pre>
           <p>
-            <strong>vs Termius / Blink:</strong> speaks Zellij protobuf IPC
-            (0.45+) and <code>tmux -C</code> natively— tabs, panes, scrollback,
-            and phone-width reflow without prefix chords.
+            Speaks zellij protobuf IPC (0.45+) and <code>tmux -C</code> over
+            SSH. Tabs, panes, scrollback, and phone-width reflow are native— no
+            host daemon, no prefix chords.
           </p>
           <p>
-            <strong>vs zellij web / mosh:</strong> no host server or daemon, no
-            open UDP ports, native iOS keyboard + <code>$EDITOR</code>
-            scratchpad.
+            Runs whatever is in the pane (shell, editor, TUI, agent). Native iOS
+            keyboard (swipe, autocorrect, dictation), an <code>$EDITOR</code>
+            scratchpad, OSC 52 clipboard, and image upload over SSH.
           </p>
           <p>
-            Works with whatever runs inside the pane (shell, editor, TUI,
-            agent). MIT source to build/sideload yourself; $4.99 once on the
+            MIT source if you want to build and sideload it; $4.99 once on the
             App Store to cover Apple Developer fees. iPhone (iOS 18+) first;
             iPad and Android next.
           </p>
@@ -87,12 +86,12 @@ your box: zellij socket  or  tmux -C</code></pre>
     <section>
       <h2>BUILT ON</h2>
       <ul>
-        <li><a href="https://github.com/ghostty-org/ghostty">libghostty-vt</a> — VT terminal state machine (MIT)</li>
-        <li><a href="https://github.com/zellij-org/zellij">zellij</a> — protobuf session IPC over Unix socket (MIT)</li>
-        <li><a href="https://github.com/tmux/tmux">tmux</a> — <code>-C</code> control mode over SSH exec (ISC)</li>
-        <li><a href="https://github.com/Eugeny/russh">russh</a> — pure-Rust SSH client (Apache-2.0 / MIT)</li>
-        <li><a href="https://mozilla.github.io/uniffi-rs/">UniFFI</a> — Rust-to-Swift FFI bindings (MPL-2.0)</li>
-        <li><a href="https://www.nerdfonts.com">Symbols Nerd Font Mono</a> — fallback dev/TUI glyphs (MIT)</li>
+        <li><a href="https://github.com/ghostty-org/ghostty">libghostty-vt</a> -- VT state machine (MIT)</li>
+        <li><a href="https://github.com/zellij-org/zellij">zellij</a> -- protobuf IPC over the session Unix socket (MIT)</li>
+        <li><a href="https://github.com/tmux/tmux">tmux</a> -- <code>-C</code> control mode over SSH exec (ISC)</li>
+        <li><a href="https://github.com/Eugeny/russh">russh</a> -- Rust SSH client (Apache-2.0 / MIT)</li>
+        <li><a href="https://mozilla.github.io/uniffi-rs/">UniFFI</a> -- Rust-to-Swift bindings (MPL-2.0)</li>
+        <li><a href="https://www.nerdfonts.com">Symbols Nerd Font Mono</a> -- fallback glyphs (MIT)</li>
       </ul>
     </section>
 
@@ -100,8 +99,8 @@ your box: zellij socket  or  tmux -C</code></pre>
       <h2>SEE ALSO</h2>
       <p>
         <a href="https://github.com/nilcoast/muxed">github.com/nilcoast/muxed</a>,
-        <a href="support.html">support(1)</a>,
-        <a href="privacy.html">privacy(1)</a>,
+        <a href="support.html">support</a>,
+        <a href="privacy.html">privacy</a>,
         <a href="mailto:erik@nilcoast.com">erik@nilcoast.com</a>
       </p>
     </section>
@@ -109,7 +108,7 @@ your box: zellij socket  or  tmux -C</code></pre>
 
   <footer>
     <span>MIT · nilcoast</span>
-    <span>MUXED(1)</span>
+    <span>muxed(1)</span>
   </footer>
 </body>
 </html>

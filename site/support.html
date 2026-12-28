@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MUXED-SUPPORT(1)</title>
+  <title>muxed support</title>
   <meta name="description" content="Support and troubleshooting for Muxed iOS SSH client.">
-  <link rel="stylesheet" href="style.css?v=2">
+  <link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
   <header>
-    <span>MUXED-SUPPORT(1)</span>
+    <a href="./">muxed.nilcoast.com</a>
     <nav aria-label="Primary">
       <a href="./">muxed(1)</a>
       <a href="privacy.html">privacy</a>
@@ -19,44 +19,39 @@
 
   <main>
     <section>
-      <h1>NAME</h1>
-      <p>support — help and bug reports for Muxed</p>
+      <h1>support</h1>
+      <p>
+        <a href="mailto:erik@nilcoast.com?subject=Muxed%20Support">erik@nilcoast.com</a>
+        &nbsp;/&nbsp;
+        <a href="https://github.com/nilcoast/muxed/issues">github issues</a>
+      </p>
     </section>
 
     <section>
-      <h2>CONTACT</h2>
-      <ul>
-        <li>Email: <a href="mailto:erik@nilcoast.com?subject=Muxed%20Support">erik@nilcoast.com</a></li>
-        <li>Issues: <a href="https://github.com/nilcoast/muxed/issues">github.com/nilcoast/muxed/issues</a></li>
-      </ul>
-    </section>
-
-    <section>
-      <h2>COMMON CHECKS</h2>
+      <h2>TROUBLESHOOTING</h2>
       <dl>
-        <dt>SSH authentication fails</dt>
+        <dt>SSH auth fails</dt>
         <dd>
-          Open Settings &gt; Device SSH Key and append the public key to
-          <code>~/.ssh/authorized_keys</code> on the host (<code>chmod 600</code>).
+          Copy the install line from Settings &gt; Device SSH Key into
+          <code>~/.ssh/authorized_keys</code> (<code>chmod 600</code>).
         </dd>
 
-        <dt>Host key changed warning</dt>
+        <dt>Host key changed</dt>
         <dd>
-          Muxed pins SSH host keys TOFU in Keychain. If you rebuilt a host,
-          verify the SHA-256 fingerprint and tap Trust New Key, or long-press
-          the host row and choose Reset Pinned Host Key.
+          Host keys are pinned TOFU in Keychain. If you rebuilt a box, check
+          the SHA-256 fingerprint and tap Trust New Key, or long-press the host
+          to reset it.
         </dd>
 
-        <dt>No Zellij sessions listed</dt>
+        <dt>No zellij sessions listed</dt>
         <dd>
-          Verify <code>zellij list-sessions</code> returns an active session on
-          the host and that <code>zellij</code> is 0.45+ for protobuf IPC.
+          Check <code>zellij list-sessions</code> on the host. Protobuf IPC
+          needs zellij 0.45+.
         </dd>
 
-        <dt>Local network / .local hostnames</dt>
+        <dt>.local or LAN hosts fail to resolve</dt>
         <dd>
-          Allow Local Network access in iOS Settings &gt; Muxed for mDNS
-          (<code>.local</code>) and LAN hosts.
+          Enable Local Network for Muxed in iOS Settings.
         </dd>
       </dl>
     </section>
@@ -64,7 +59,7 @@
 
   <footer>
     <span><a href="./">muxed.nilcoast.com</a></span>
-    <span><a href="privacy.html">privacy(1)</a></span>
+    <span><a href="privacy.html">privacy</a></span>
   </footer>
 </body>
 </html>
