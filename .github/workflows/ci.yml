@@ -12,6 +12,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   ZIG_VERSION: 0.17.0
+  GHOSTTY_VT_VERSION: 1.0.2
   ZELLIJ_VERSION: v0.46.2
 
 jobs:
@@ -34,6 +35,16 @@ jobs:
           use-cache: false
 
       - uses: Swatinem/rust-cache@v2
+
+      - name: Fetch libghostty-vt source & offline Zig deps
+        run: |
+          mkdir -p "$RUNNER_TEMP/ghostty"
+          curl -fsSL "https://release.files.ghostty.org/libghostty-vt/${GHOSTTY_VT_VERSION}/libghostty-vt-${GHOSTTY_VT_VERSION}.tar.gz" \
+            | tar -xz -C "$RUNNER_TEMP/ghostty"
+          curl -fsSL "https://release.files.ghostty.org/libghostty-vt/${GHOSTTY_VT_VERSION}/libghostty-vt-${GHOSTTY_VT_VERSION}-deps.tar.gz" \
+            | tar -xz -C "$RUNNER_TEMP/ghostty"
+          echo "GHOSTTY_SOURCE_DIR=$RUNNER_TEMP/ghostty/libghostty-vt-${GHOSTTY_VT_VERSION}" >> "$GITHUB_ENV"
+          echo "GHOSTTY_ZIG_SYSTEM_DIR=$RUNNER_TEMP/ghostty/libghostty-vt-${GHOSTTY_VT_VERSION}-deps" >> "$GITHUB_ENV"
 
       - name: Check & clippy
         run: |
@@ -76,6 +87,16 @@ jobs:
           use-cache: false
 
       - uses: Swatinem/rust-cache@v2
+
+      - name: Fetch libghostty-vt source & offline Zig deps
+        run: |
+          mkdir -p "$RUNNER_TEMP/ghostty"
+          curl -fsSL "https://release.files.ghostty.org/libghostty-vt/${GHOSTTY_VT_VERSION}/libghostty-vt-${GHOSTTY_VT_VERSION}.tar.gz" \
+            | tar -xz -C "$RUNNER_TEMP/ghostty"
+          curl -fsSL "https://release.files.ghostty.org/libghostty-vt/${GHOSTTY_VT_VERSION}/libghostty-vt-${GHOSTTY_VT_VERSION}-deps.tar.gz" \
+            | tar -xz -C "$RUNNER_TEMP/ghostty"
+          echo "GHOSTTY_SOURCE_DIR=$RUNNER_TEMP/ghostty/libghostty-vt-${GHOSTTY_VT_VERSION}" >> "$GITHUB_ENV"
+          echo "GHOSTTY_ZIG_SYSTEM_DIR=$RUNNER_TEMP/ghostty/libghostty-vt-${GHOSTTY_VT_VERSION}-deps" >> "$GITHUB_ENV"
 
       - name: Build XCFramework & unsigned Release archive
         run: tools/release-testflight.sh --unsigned
