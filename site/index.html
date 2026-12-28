@@ -36,19 +36,34 @@
     </section>
 
     <section>
-      <h2>DESCRIPTION</h2>
-      <p>
-        No host server or daemon— connects over SSH to the session socket
-        (<code>direct-streamlocal</code> for zellij 0.45+, <code>tmux -C</code>
-        for tmux) and renders with
-        <a href="https://ghostty.org">libghostty-vt</a> over Metal.
-      </p>
-      <p>
-        Works with whatever runs inside the pane (shell, editor, TUI, agent).
-        MIT source to build/sideload yourself; $4.99 once on the App Store to
-        cover Apple Developer fees. iPhone (iOS 18+) first; iPad and Android
-        next.
-      </p>
+      <h2>DEMO</h2>
+      <div class="demo">
+        <video autoplay loop muted playsinline controls poster="img/workspace-dark.png">
+          <source src="img/demo.mp4" type="video/mp4">
+        </video>
+        <div class="demo-notes">
+          <pre><code>iPhone (Metal + libghostty-vt + russh)
+  |  SSH direct-streamlocal (no daemon)
+  v
+your box: zellij socket  or  tmux -C</code></pre>
+          <p>
+            <strong>vs Termius / Blink:</strong> speaks Zellij protobuf IPC
+            (0.45+) and <code>tmux -C</code> natively— tabs, panes, scrollback,
+            and phone-width reflow without prefix chords.
+          </p>
+          <p>
+            <strong>vs zellij web / mosh:</strong> no host server or daemon, no
+            open UDP ports, native iOS keyboard + <code>$EDITOR</code>
+            scratchpad.
+          </p>
+          <p>
+            Works with whatever runs inside the pane (shell, editor, TUI,
+            agent). MIT source to build/sideload yourself; $4.99 once on the
+            App Store to cover Apple Developer fees. iPhone (iOS 18+) first;
+            iPad and Android next.
+          </p>
+        </div>
+      </div>
     </section>
 
     <section>
