@@ -1,0 +1,207 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      marketing_version:
+        description: "iOS marketing version (e.g. 1.0.2; defaults to tag or 1.0.1)"
+        required: false
+        default: ""
+      release_notes:
+        description: "TestFlight What to Test notes"
+        required: false
+        default: ""
+      upload_testflight:
+        description: "Upload signed iOS build to TestFlight (requires Apple/ASC secrets)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  ZIG_VERSION: 0.17.1
+
+jobs:
+  build-cli:
+    name: Build zjm CLI (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+          - os: macos-15
+            target: aarch64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install protoc (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends protobuf-compiler
+
+      - name: Install protoc (macOS)
+        if: runner.os == 'macOS'
+        run: brew install protobuf
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build release CLI
+        run: cargo build -p zjm --release --target ${{ matrix.target }}
+
+      - name: Package tarball
+        shell: bash
+        run: |
+          mkdir -p dist
+          tar -czf "dist/zjm-${{ matrix.target }}.tar.gz" \
+            -C "target/${{ matrix.target }}/release" zjm
+          shasum -a 256 "dist/zjm-${{ matrix.target }}.tar.gz" \
+            > "dist/zjm-${{ matrix.target }}.tar.gz.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zjm-${{ matrix.target }}
+          path: dist/*
+
+  github-release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build-cli]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" dist/* --clobber
+          else
+            gh release create "${TAG}" dist/* \
+              --title "Muxed ${TAG}" \
+              --generate-notes
+          fi
+
+  testflight:
+    name: Build & upload iOS TestFlight
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.upload_testflight)
+    runs-on: macos-15
+    env:
+      APPLE_DIST_CERT_P12_B64: ${{ secrets.APPLE_DIST_CERT_P12_B64 }}
+      APPLE_DIST_CERT_PASSWORD: ${{ secrets.APPLE_DIST_CERT_PASSWORD }}
+      APPLE_PROVISIONING_PROFILE_B64: ${{ secrets.APPLE_PROVISIONING_PROFILE_B64 }}
+      DIST_PROFILE_NAME: ${{ secrets.DIST_PROFILE_NAME }}
+      DEVELOPMENT_TEAM: ${{ secrets.DEVELOPMENT_TEAM }}
+      ASC_APP_ID: ${{ secrets.ASC_APP_ID }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8_B64: ${{ secrets.ASC_KEY_P8_B64 }}
+    steps:
+      - name: Check signing secrets
+        id: secrets
+        shell: bash
+        run: |
+          if [ -n "${APPLE_DIST_CERT_P12_B64}" ] && [ -n "${APPLE_PROVISIONING_PROFILE_B64}" ] && \
+             [ -n "${ASC_KEY_ID}" ] && [ -n "${ASC_ISSUER_ID}" ] && [ -n "${ASC_KEY_P8_B64}" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping TestFlight upload: Apple signing / App Store Connect secrets not configured."
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.secrets.outputs.configured == 'true'
+
+      - name: Install protobuf & xcodegen
+        if: steps.secrets.outputs.configured == 'true'
+        run: brew install protobuf xcodegen
+
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.secrets.outputs.configured == 'true'
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+
+      - uses: mlugg/setup-zig@v2
+        if: steps.secrets.outputs.configured == 'true'
+        with:
+          version: ${{ env.ZIG_VERSION }}
+
+      - uses: Swatinem/rust-cache@v2
+        if: steps.secrets.outputs.configured == 'true'
+
+      - name: Install Apple signing cert, profile & ASC key
+        if: steps.secrets.outputs.configured == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          KC_PATH="$RUNNER_TEMP/muxed-ci.keychain-db"
+          KC_PASS="$(openssl rand -hex 24)"
+          echo "::add-mask::$KC_PASS"
+          echo "CI_KEYCHAIN_PATH=$KC_PATH" >> "$GITHUB_ENV"
+          echo "CI_KEYCHAIN_PASSWORD=$KC_PASS" >> "$GITHUB_ENV"
+
+          security create-keychain -p "$KC_PASS" "$KC_PATH"
+          security set-keychain-settings -lut 21600 "$KC_PATH"
+          security unlock-keychain -p "$KC_PASS" "$KC_PATH"
+
+          CERT_PATH="$RUNNER_TEMP/dist.p12"
+          printf '%s' "$APPLE_DIST_CERT_P12_B64" | base64 --decode > "$CERT_PATH"
+          security import "$CERT_PATH" -P "$APPLE_DIST_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KC_PATH"
+          security list-keychain -d user -s "$KC_PATH"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KC_PASS" "$KC_PATH"
+
+          PROFILE_DIR="$HOME/Library/MobileDevice/Provisioning Profiles"
+          mkdir -p "$PROFILE_DIR"
+          PROFILE_PATH="$PROFILE_DIR/muxed-ci.mobileprovision"
+          printf '%s' "$APPLE_PROVISIONING_PROFILE_B64" | base64 --decode > "$PROFILE_PATH"
+
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          KEY_PATH="$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          printf '%s' "$ASC_KEY_P8_B64" | base64 --decode > "$KEY_PATH"
+          chmod 600 "$KEY_PATH"
+          echo "ASC_KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
+
+      - name: Build, archive & upload to TestFlight
+        if: steps.secrets.outputs.configured == 'true'
+        shell: bash
+        run: |
+          VER="${{ inputs.marketing_version }}"
+          if [ -z "$VER" ] && [[ "${GITHUB_REF_NAME}" == v* ]]; then
+            VER="${GITHUB_REF_NAME#v}"
+          fi
+          if [ -n "$VER" ]; then
+            export MARKETING_VERSION="$VER"
+          fi
+          NOTES="${{ inputs.release_notes }}"
+          if [ -n "$NOTES" ]; then
+            tools/release-testflight.sh --upload --notes "$NOTES"
+          else
+            tools/release-testflight.sh --upload
+          fi
+
+      - name: Cleanup CI keychain & keys
+        if: always() && steps.secrets.outputs.configured == 'true'
+        shell: bash
+        run: |
+          security delete-keychain "$CI_KEYCHAIN_PATH" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/dist.p12" "$ASC_KEY_PATH" 2>/dev/null || true

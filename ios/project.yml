@@ -1,0 +1,83 @@
+name: Muxed
+options:
+  bundleIdPrefix: com.nilcoast
+  deploymentTarget:
+    iOS: "18.0"
+  xcodeVersion: "16.0"
+  generateEmptyDirectories: true
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: minimal
+    ENABLE_DEBUG_DYLIB: false
+    ENABLE_USER_SCRIPT_SANDBOXING: false
+
+targets:
+  Muxed:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      - path: Resources
+        excludes:
+          - "*.svg"
+      - path: Assets.xcassets
+      - path: Generated
+        excludes:
+          - "*.h"
+          - "*.modulemap"
+    dependencies:
+      - framework: Frameworks/ZjmFfi.xcframework
+        embed: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nilcoast.muxed
+        MARKETING_VERSION: "1.0.1"
+        CURRENT_PROJECT_VERSION: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: true
+        INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: true
+        INFOPLIST_KEY_UILaunchScreen_Generation: true
+        INFOPLIST_KEY_CFBundleDisplayName: Muxed
+        DEVELOPMENT_TEAM: W3F78V6W2H
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.developer-tools
+        CODE_SIGN_STYLE: Automatic
+        OTHER_LDFLAGS:
+          - "$(inherited)"
+          - "-lc++"
+        CFBundleURLTypes:
+          - CFBundleURLName: com.nilcoast.muxed
+            CFBundleURLSchemes:
+              - muxed
+              - zjm
+    info:
+      path: Sources/Info.plist
+      properties:
+        CFBundleDisplayName: Muxed
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CFBundleURLTypes:
+          - CFBundleURLName: com.nilcoast.muxed
+            CFBundleURLSchemes:
+              - muxed
+              - zjm
+        UILaunchScreen: {}
+        ITSAppUsesNonExemptEncryption: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSLocalNetworkUsageDescription: "Muxed connects to tailnet and local hosts over SSH."
+        NSCameraUsageDescription: "Muxed captures photos with the camera and uploads them over SSH to your remote machine."
+        NSPhotoLibraryUsageDescription: "Muxed uploads selected photos or screenshots over SSH to your remote machine."
+        NSBonjourServices:
+          - _ssh._tcp
+          - _sftp-ssh._tcp
+        UIAppFonts:
+          - SymbolsNerdFontMono-Regular.ttf

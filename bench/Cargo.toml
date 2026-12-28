@@ -1,0 +1,16 @@
+[package]
+name = "zjm-bench"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "zjm-bench"
+path = "src/main.rs"
+
+[dependencies]
+prost.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+zjm-core = { path = "../core" }
+zjm-ffi = { path = "../ffi" }

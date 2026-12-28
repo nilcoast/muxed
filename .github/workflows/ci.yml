@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  ZIG_VERSION: 0.17.1
+  ZELLIJ_VERSION: v0.46.2
+
+jobs:
+  rust-and-qa:
+    name: Rust check, tests & Docker QA
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install protoc
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends protobuf-compiler
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Check & clippy
+        run: |
+          cargo check --workspace --all-targets
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo clippy -p zjm-ffi --features qa --all-targets -- -D warnings
+
+      - name: Rust unit tests
+        run: cargo test --workspace
+
+      - name: Install upstream Zellij for Docker QA
+        run: |
+          curl -fsSL "https://github.com/zellij-org/zellij/releases/download/${ZELLIJ_VERSION}/zellij-x86_64-unknown-linux-musl.tar.gz" \
+            | sudo tar -xz -C /usr/local/bin zellij
+          sudo chmod +x /usr/local/bin/zellij
+          zellij --version
+
+      - name: Run live Docker E2E QA (Zellij + Tmux)
+        run: tools/qa-harness.sh
+
+  ios:
+    name: iOS Swift tests & unsigned archive
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Swift input & layout unit tests
+        run: tools/test-ios-input.sh
+
+      - name: Install protobuf & xcodegen
+        run: brew install protobuf xcodegen
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build XCFramework & unsigned Release archive
+        run: tools/release-testflight.sh --unsigned

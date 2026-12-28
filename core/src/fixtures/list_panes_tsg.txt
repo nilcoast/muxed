@@ -1,0 +1,15 @@
+TAB_ID  TAB_POS  TAB_NAME  PANE_ID  TYPE  TITLE  FOCUSED  FLOATING  EXITED  X  Y  ROWS  COLS
+2  0  vm-wrapup  terminal_33  terminal  ✳ devvm-ec2-staging-setup  false  false  false  0  1  26  142
+2  0  vm-wrapup  terminal_34  terminal  ~/dev/nilcoast/lab  false  false  false  142  1  10  59
+2  0  vm-wrapup  terminal_35  terminal  ~/dev/acme/infra  true  false  false  142  11  38  59
+2  0  vm-wrapup  terminal_48  terminal  ✳ migrate-secrets-to-vault  false  false  false  0  27  15  142
+2  0  vm-wrapup  terminal_49  terminal  ~/dev/acme/infra  false  false  false  0  42  7  142
+4  1  Tab #5  terminal_38  terminal  ✳ mini-pc ansible setup  true  false  false  0  1  48  101
+4  1  Tab #5  terminal_52  terminal  ~/dev/homelab  true  false  false  101  1  48  100
+6  2  Tab #7  terminal_41  terminal  ✳ lab.example.internal DNS resolution  true  false  false  0  1  24  201
+6  2  Tab #7  terminal_47  terminal  ~/dev/homelab  false  false  false  0  25  24  201
+7  3  Tab #8  terminal_50  terminal  ✳ Screenshot copy to clipboard and VM sync  true  false  false  0  1  48  101
+7  3  Tab #8  terminal_56  terminal  ~/dev/acme/notebooks  false  false  false  101  1  48  100
+8  4  notes  terminal_54  terminal  ✳ project roadmap review notes  false  false  false  0  1  46  73
+8  4  notes  terminal_55  terminal  vim roadmap.md  true  false  false  73  1  46  72
+9  5  Tab #10  terminal_57  terminal  ✳ release-branch-cleanup  true  false  false  0  1  43  150

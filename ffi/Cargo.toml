@@ -1,0 +1,35 @@
+[package]
+name = "zjm-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "zjm_ffi"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen-cli"]
+
+[[bin]]
+name = "zjm-qa"
+path = "src/bin/zjm-qa.rs"
+required-features = ["qa"]
+
+[features]
+default = []
+bindgen-cli = ["uniffi/cli", "uniffi/cargo-metadata"]
+qa = ["dep:anyhow", "dep:clap"]
+
+[dependencies]
+anyhow = { workspace = true, optional = true }
+clap = { workspace = true, optional = true }
+rand.workspace = true
+russh.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uniffi.workspace = true
+zjm-core = { path = "../core" }

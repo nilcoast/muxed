@@ -1,0 +1,46 @@
+[workspace]
+resolver = "2"
+members = ["core", "ffi", "cli", "bench"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+anyhow = "1"
+bytes = "1"
+clap = { version = "4", features = ["derive"] }
+libghostty-vt = { git = "https://github.com/Uzaaft/libghostty-rs", rev = "89a9fb1ff115026ec3c0c52953f9fe8ba520b96c", default-features = false }
+prost = "0.14"
+prost-build = "0.14"
+rand = "0.10"
+russh = { version = "0.66", default-features = false, features = [
+  "aws-lc-rs",
+  "cipher-aes-ctr",
+  "cipher-aes-gcm",
+  "kex-dh",
+  "kex-ecdh",
+  "key-ecdsa",
+  "key-encryption",
+  "key-rsa",
+] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "io-util"] }
+uniffi = { version = "0.33", default-features = false, features = ["macro-scaffolding", "tokio"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"
+
+[profile.release.package.zjm-core]
+opt-level = 3
+
+[profile.release.package.zjm-ffi]
+opt-level = 3

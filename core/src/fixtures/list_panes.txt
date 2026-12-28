@@ -1,0 +1,4 @@
+TAB_ID  TAB_POS  TAB_NAME  PANE_ID  TYPE  TITLE  COMMAND  CWD  FOCUSED  FLOATING  EXITED  X  Y  ROWS  COLS
+0  0  Tab #1  plugin_0  plugin  (.) - zellij:link  zellij:link  -  false  false  false  13  13  25  25
+0  0  Tab #1  terminal_0  terminal  Pane #1  /bin/sh  /home/erik/dev/zellij-native  true  false  false  0  0  25  50
+0  0  Tab #1  terminal_1  terminal  watcher  sleep 300  /tmp  false  false  false  0  25  25  50
