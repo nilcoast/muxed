@@ -53,35 +53,6 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
     var pollGrid: ((UInt64) -> GridBuffer?)?
     var onGridGeometryChanged: ((UInt16, UInt16) -> Void)?
 
-    /// Desktop-size pan/zoom transform (in pixels/scale). Fit-phone mode keeps scale=1, offset=0.
-    var zoomScale: Float = 1.0 {
-        didSet {
-            if zoomScale != oldValue {
-                needsRedraw = true
-            }
-        }
-    }
-    var scrollOffsetPx: SIMD2<Float> = .zero {
-        didSet {
-            if scrollOffsetPx != oldValue {
-                needsRedraw = true
-            }
-        }
-    }
-    var allowPanZoom: Bool = false {
-        didSet {
-            if allowPanZoom != oldValue {
-                needsRedraw = true
-            }
-            if !allowPanZoom {
-                zoomScale = 1.0
-                scrollOffsetPx = .zero
-                if oldValue {
-                    lastReportedGridSize = (0, 0)
-                }
-            }
-        }
-    }
     private var needsRedraw: Bool = true
     private var lastGeneration: UInt64 = 0
     private var currentGrid: GridBuffer?
@@ -95,9 +66,9 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
     private var glyphInstanceCount: Int = 0
     var isDarkMode: Bool = true
     private var clearColor = MTLClearColor(
-        red: Double(ZjmTheme.metalTerminalBgRGBA(isDark: true).x),
-        green: Double(ZjmTheme.metalTerminalBgRGBA(isDark: true).y),
-        blue: Double(ZjmTheme.metalTerminalBgRGBA(isDark: true).z),
+        red: Double(TerminalPalette.metalBgRGBA(isDark: true).x),
+        green: Double(TerminalPalette.metalBgRGBA(isDark: true).y),
+        blue: Double(TerminalPalette.metalBgRGBA(isDark: true).z),
         alpha: 1.0
     )
     private var lastReportedGridSize: (UInt16, UInt16) = (0, 0)
@@ -111,7 +82,7 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
     func updateAppearance(isDark: Bool) {
         guard isDarkMode != isDark else { return }
         isDarkMode = isDark
-        let bg = ZjmTheme.metalTerminalBgRGBA(isDark: isDark)
+        let bg = TerminalPalette.metalBgRGBA(isDark: isDark)
         clearColor = MTLClearColor(red: Double(bg.x), green: Double(bg.y), blue: Double(bg.z), alpha: 1.0)
         needsRedraw = true
         if let grid = currentGrid {
@@ -196,24 +167,19 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
         return grid.links.first { $0.row == row && col >= $0.startCol && col <= $0.endCol }?.uri
     }
 
-    /// Convert a UIKit point in `view` coordinates into a 0-based terminal `(col, row)` cell,
-    /// inverting the vertex shader transform (`(cell * cellPx) * scale + scrollOffsetPx`).
     func cellCoordinate(for pointInView: CGPoint, in view: UIView) -> (col: UInt16, row: UInt16)? {
         guard let grid = currentGrid, grid.cols > 0, grid.rows > 0 else { return nil }
         let scale = Float(max(view.contentScaleFactor, UIScreen.main.scale))
         let px = SIMD2<Float>(Float(pointInView.x) * scale, Float(pointInView.y) * scale)
-        let effScale = allowPanZoom ? zoomScale : 1.0
-        let effOffset = allowPanZoom ? scrollOffsetPx : .zero
-        let denomX = max(1.0, cellSizePx.x * effScale)
-        let denomY = max(1.0, cellSizePx.y * effScale)
-        let rawCol = Int(floor((px.x - effOffset.x) / denomX))
-        let rawRow = Int(floor((px.y - effOffset.y) / denomY))
+        let denomX = max(1.0, cellSizePx.x)
+        let denomY = max(1.0, cellSizePx.y)
+        let rawCol = Int(floor(px.x / denomX))
+        let rawRow = Int(floor(px.y / denomY))
         let col = UInt16(max(0, min(Int(grid.cols) - 1, rawCol)))
         let row = UInt16(max(0, min(Int(grid.rows) - 1, rawRow)))
         return (col, row)
     }
 
-    /// Rebuild glyph atlas when font size changes and re-report grid geometry immediately.
     func updatePointSize(_ newPointSize: CGFloat, in view: MTKView) {
         let clamped = max(8.0, min(22.0, newPointSize))
         guard abs(clamped - atlas.pointSize) >= 0.25 else { return }
@@ -304,8 +270,8 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
         var uniforms = ShaderUniforms(
             viewportPx: SIMD2<Float>(vpW, vpH),
             cellPx: cellSizePx,
-            scrollOffsetPx: allowPanZoom ? scrollOffsetPx : .zero,
-            scale: allowPanZoom ? zoomScale : 1.0,
+            scrollOffsetPx: .zero,
+            scale: 1.0,
             invAtlasSize: atlas.invAtlasSize
         )
 
@@ -380,7 +346,6 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
             bgInstances: &bgInstances,
             glyphInstances: &glyphInstances
         )
-        // If the atlas grew or wrapped mid-frame, rebuild once so every cell uses the fresh atlas texels.
         if atlas.resetCount != resetBefore {
             resolvedBgRgba = GridInstanceBuilder.build(
                 cols: Int(grid.cols),
@@ -453,25 +418,19 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
     }
 }
 
-/// SwiftUI bridge hosting the Metal terminal view with dynamic resize, Desktop-Size pan/zoom,
-/// and Fit-Phone pinch-to-resize font scaling.
+/// SwiftUI bridge hosting the Metal terminal view with dynamic resize, touch scrollback,
+/// and pinch-to-resize font scaling.
 struct MetalTerminalView: UIViewRepresentable {
-    let allowPanZoom: Bool
     let pointSize: CGFloat
     let isDarkMode: Bool
-    var mouseDragMode: Bool = false
-    /// Changing this key (e.g. on pane/tab switch or new pane) resets horizontal/vertical pan offset to origin.
-    var panResetKey: String = ""
     let pollGrid: (UInt64) -> GridBuffer?
     let onGridGeometryChanged: ((UInt16, UInt16) -> Void)?
     var onFontSizeChanged: ((CGFloat) -> Void)? = nil
-    var onZoomScaleChanged: ((Float) -> Void)? = nil
     var onTap: (() -> Void)? = nil
     var onTapLink: ((String) -> Void)? = nil
     var onCopyLink: ((String) -> Void)? = nil
     var onTapCell: ((UInt16, UInt16, Bool) -> Void)? = nil
     var onTwoFingerTapCell: ((UInt16, UInt16, Bool) -> Void)? = nil
-    var onMouseDrag: ((FfiMouseEventType, UInt16, UInt16, Bool) -> Void)? = nil
     var onTrackpadStep: ((TrackpadDirection) -> Void)? = nil
     var onTrackpadHUD: ((String?) -> Void)? = nil
     var onPaste: (() -> Void)? = nil
@@ -479,8 +438,6 @@ struct MetalTerminalView: UIViewRepresentable {
     var onOpenCopySheet: (() -> Void)? = nil
     var onCopyScreen: (() -> Void)? = nil
     var onOpenEditor: (() -> Void)? = nil
-    /// Vertical touch scroll callback in fit-phone mode (`lines > 0` = scroll up into scrollback, `< 0` = down),
-    /// anchored at the 0-based `(col, row)` cell where the touch began.
     var onScrollLines: ((Int32, UInt16?, UInt16?) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator {
@@ -490,7 +447,6 @@ struct MetalTerminalView: UIViewRepresentable {
     func makeUIView(context: Context) -> ResizeNotifyingMTKView {
         let view = ResizeNotifyingMTKView()
         let renderer = MetalTerminalRenderer(view: view, pointSize: pointSize)
-        renderer.allowPanZoom = allowPanZoom
         renderer.updateAppearance(isDark: isDarkMode)
         renderer.pollGrid = pollGrid
         renderer.onGridGeometryChanged = onGridGeometryChanged
@@ -499,16 +455,12 @@ struct MetalTerminalView: UIViewRepresentable {
             renderer?.handleDrawableSizeChange(size, immediate: false)
         }
         context.coordinator.renderer = renderer
-        context.coordinator.mouseDragMode = mouseDragMode
-        context.coordinator.lastPanResetKey = panResetKey
         context.coordinator.onFontSizeChanged = onFontSizeChanged
-        context.coordinator.onZoomScaleChanged = onZoomScaleChanged
         context.coordinator.onTap = onTap
         context.coordinator.onTapLink = onTapLink
         context.coordinator.onCopyLink = onCopyLink
         context.coordinator.onTapCell = onTapCell
         context.coordinator.onTwoFingerTapCell = onTwoFingerTapCell
-        context.coordinator.onMouseDrag = onMouseDrag
         context.coordinator.onTrackpadStep = onTrackpadStep
         context.coordinator.onTrackpadHUD = onTrackpadHUD
         context.coordinator.onPaste = onPaste
@@ -522,10 +474,6 @@ struct MetalTerminalView: UIViewRepresentable {
         view.addInteraction(editMenu)
         context.coordinator.editMenuInteraction = editMenu
 
-        // Pan gesture is ALWAYS enabled:
-        // - Desktop-size mode (`allowPanZoom == true`): 2D pan over the oversized canvas.
-        // - Mouse drag mode (`mouseDragMode == true`): left-button press/motion/release drag.
-        // - Fit-phone mode (default): vertical swipe scrolls remote Zellij/Tmux scrollback.
         let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handlePan(_:)))
         pan.maximumNumberOfTouches = 1
         pan.delegate = context.coordinator
@@ -540,8 +488,6 @@ struct MetalTerminalView: UIViewRepresentable {
         longPress.allowableMovement = 10
         longPress.cancelsTouchesInView = false
         longPress.delegate = context.coordinator
-        // Quick tap lifts before 0.38s (failing longPress immediately with 0ms delay),
-        // while releasing after a hold-drag or menu trigger never emits a ghost tap.
         tap.require(toFail: longPress)
 
         view.addGestureRecognizer(pan)
@@ -558,24 +504,13 @@ struct MetalTerminalView: UIViewRepresentable {
         guard let renderer = context.coordinator.renderer else { return }
         renderer.pollGrid = pollGrid
         renderer.onGridGeometryChanged = onGridGeometryChanged
-        if renderer.allowPanZoom != allowPanZoom {
-            renderer.allowPanZoom = allowPanZoom
-        }
-        if context.coordinator.lastPanResetKey != panResetKey {
-            context.coordinator.lastPanResetKey = panResetKey
-            renderer.scrollOffsetPx = .zero
-        }
         renderer.updateAppearance(isDark: isDarkMode)
-        context.coordinator.panGesture?.isEnabled = true
-        context.coordinator.mouseDragMode = mouseDragMode
         context.coordinator.onFontSizeChanged = onFontSizeChanged
-        context.coordinator.onZoomScaleChanged = onZoomScaleChanged
         context.coordinator.onTap = onTap
         context.coordinator.onTapLink = onTapLink
         context.coordinator.onCopyLink = onCopyLink
         context.coordinator.onTapCell = onTapCell
         context.coordinator.onTwoFingerTapCell = onTwoFingerTapCell
-        context.coordinator.onMouseDrag = onMouseDrag
         context.coordinator.onTrackpadStep = onTrackpadStep
         context.coordinator.onTrackpadHUD = onTrackpadHUD
         context.coordinator.onPaste = onPaste
@@ -590,22 +525,19 @@ struct MetalTerminalView: UIViewRepresentable {
             renderer.handleDrawableSizeChange(sz, immediate: false)
         }
     }
+
     @MainActor
     final class Coordinator: NSObject, UIGestureRecognizerDelegate, @preconcurrency UIEditMenuInteractionDelegate {
         var renderer: MetalTerminalRenderer?
         var panGesture: UIPanGestureRecognizer?
         var longPressGesture: UILongPressGestureRecognizer?
         var editMenuInteraction: UIEditMenuInteraction?
-        var mouseDragMode: Bool = false
-        var lastPanResetKey: String = ""
         var onFontSizeChanged: ((CGFloat) -> Void)?
-        var onZoomScaleChanged: ((Float) -> Void)?
         var onTap: (() -> Void)?
         var onTapLink: ((String) -> Void)?
         var onCopyLink: ((String) -> Void)?
         var onTapCell: ((UInt16, UInt16, Bool) -> Void)?
         var onTwoFingerTapCell: ((UInt16, UInt16, Bool) -> Void)?
-        var onMouseDrag: ((FfiMouseEventType, UInt16, UInt16, Bool) -> Void)?
         var onTrackpadStep: ((TrackpadDirection) -> Void)?
         var onTrackpadHUD: ((String?) -> Void)?
         var onPaste: (() -> Void)?
@@ -614,14 +546,10 @@ struct MetalTerminalView: UIViewRepresentable {
         var onCopyScreen: (() -> Void)?
         var onOpenEditor: (() -> Void)?
         var onScrollLines: ((Int32, UInt16?, UInt16?) -> Void)?
-        private var panStartOffset: SIMD2<Float> = .zero
         private var scrollAccumulatedY: CGFloat = 0
         private var scrollAnchorCell: (UInt16, UInt16)?
-        private var lastDragCell: (UInt16, UInt16)?
-        private var pinchStartScale: Float = 1.0
         private var pinchStartFontSize: CGFloat = 13.0
         private var lastEmittedFontSize: CGFloat = 13.0
-        private var lastEmittedZoomScale: Float = 1.0
 
         private var longPressOrigin: CGPoint = .zero
         private var longPressLinkUri: String?
@@ -794,48 +722,8 @@ struct MetalTerminalView: UIViewRepresentable {
 
         @objc func handlePan(_ gr: UIPanGestureRecognizer) {
             guard let renderer, let view = gr.view else { return }
-            let scale = Float(view.contentScaleFactor)
 
-            if renderer.allowPanZoom {
-                if gr.state == .began {
-                    panStartOffset = renderer.scrollOffsetPx
-                }
-                let t = gr.translation(in: view)
-                renderer.scrollOffsetPx = SIMD2<Float>(
-                    min(0, panStartOffset.x + Float(t.x) * scale),
-                    min(0, panStartOffset.y + Float(t.y) * scale)
-                )
-                return
-            }
-
-            if mouseDragMode {
-                let reporting = renderer.currentMouseReporting
-                let cell = renderer.cellCoordinate(for: gr.location(in: view), in: view)
-                switch gr.state {
-                case .began:
-                    if let (col, row) = cell {
-                        lastDragCell = (col, row)
-                        onMouseDrag?(.press, col, row, reporting)
-                    }
-                case .changed:
-                    if let (col, row) = cell, lastDragCell.map({ $0 != (col, row) }) ?? true {
-                        lastDragCell = (col, row)
-                        onMouseDrag?(.motion, col, row, reporting)
-                    }
-                case .ended, .cancelled, .failed:
-                    if let (col, row) = cell ?? lastDragCell {
-                        onMouseDrag?(.release, col, row, reporting)
-                    }
-                    lastDragCell = nil
-                default:
-                    break
-                }
-                return
-            }
-
-            // Fit-phone mode: natural touch scrolling (drag finger down = scroll up into scrollback).
             let cellPts = max(12.0, CGFloat(renderer.cellSizePx.y) / max(1.0, view.contentScaleFactor))
-            // Emit in 3-line steps to match Zellij MouseEvent wheel ticks cleanly.
             let stepPts = cellPts * 1.5
 
             switch gr.state {
@@ -857,7 +745,6 @@ struct MetalTerminalView: UIViewRepresentable {
                 }
             case .ended:
                 let cell = scrollAnchorCell ?? renderer.cellCoordinate(for: gr.location(in: view), in: view)
-                // Flick momentum: fast vertical swipe jumps extra lines into/out of scrollback.
                 let vy = gr.velocity(in: view).y
                 if abs(vy) > 650 {
                     let extraTicks = max(-10, min(10, Int((vy / 350.0).rounded())))
@@ -875,30 +762,15 @@ struct MetalTerminalView: UIViewRepresentable {
 
         @objc func handlePinch(_ gr: UIPinchGestureRecognizer) {
             guard let renderer else { return }
-            if renderer.allowPanZoom {
-                if gr.state == .began {
-                    pinchStartScale = renderer.zoomScale
-                    lastEmittedZoomScale = renderer.zoomScale
-                }
-                let clamped = max(0.35, min(3.0, pinchStartScale * Float(gr.scale)))
-                renderer.zoomScale = clamped
-                let stepped = (clamped * 10.0).rounded() / 10.0
-                if abs(stepped - lastEmittedZoomScale) >= 0.1 || gr.state == .ended {
-                    lastEmittedZoomScale = stepped
-                    onZoomScaleChanged?(stepped)
-                }
-            } else {
-                // Fit-Phone mode: pinch adjusts terminal font size in 0.5pt steps -> triggers live PTY resize.
-                if gr.state == .began {
-                    pinchStartFontSize = renderer.currentPointSize
-                    lastEmittedFontSize = pinchStartFontSize
-                }
-                let raw = max(8.0, min(22.0, pinchStartFontSize * gr.scale))
-                let stepped = (raw * 2.0).rounded() / 2.0
-                if abs(stepped - lastEmittedFontSize) >= 0.5 || gr.state == .ended {
-                    lastEmittedFontSize = stepped
-                    onFontSizeChanged?(stepped)
-                }
+            if gr.state == .began {
+                pinchStartFontSize = renderer.currentPointSize
+                lastEmittedFontSize = pinchStartFontSize
+            }
+            let raw = max(8.0, min(22.0, pinchStartFontSize * gr.scale))
+            let stepped = (raw * 2.0).rounded() / 2.0
+            if abs(stepped - lastEmittedFontSize) >= 0.5 || gr.state == .ended {
+                lastEmittedFontSize = stepped
+                onFontSizeChanged?(stepped)
             }
         }
     }

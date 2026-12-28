@@ -1,12 +1,14 @@
 # Muxed
 
-Native iOS client and Rust core for driving existing Zellij and Tmux sessions over SSH. No host daemon.
+SSH into your box, attach to whatever zellij or tmux session is already running, leave no daemon behind.
 
-- **Zellij**: direct SSH `direct-streamlocal` (with `socat`/`nc` fallback) to the session Unix socket, protobuf IPC, upstream Zellij 0.45+ (with graceful fallback on older releases)
+A native iOS terminal and Rust core built to be agnostic to whatever shell, editor, TUI, or agent you run on the far end of the pipe.
+
+- **Zellij**: SSH `direct-streamlocal` (or `socat`/`nc` fallback) straight into the session Unix socket via protobuf IPC
 - **Tmux**: streaming `tmux -C` control mode over SSH exec
-- **Rendering**: shared `libghostty-vt` terminal state in Rust (`zjm-core`) crossing UniFFI (`zjm-ffi`) into a Metal instanced grid + CoreText glyph atlas on iOS (`ios/`)
-- **Mobile input**: synchronized `UITextInput` shadow buffer (autocorrect, swipe typing, dictation), hardware-style accessory bar, `$EDITOR` stdin scratchpad, trackpad cursor gears, mouse clicks/scrollback, OSC 52 clipboard, photo upload to host
-- **Sessions & agents**: host/session/tab/pane tree, Exposé pane previews, agent presets + status badges, `muxed://` / `zjm://` deep links, last-pane restore, automatic reconnect on network roaming and foreground resume
+- **Rendering**: `libghostty-vt` terminal state in Rust (`zjm-core`) over UniFFI (`zjm-ffi`) into a Metal instanced grid + CoreText glyph atlas on iOS (`ios/`)
+- **Input**: synchronized `UITextInput` shadow buffer (swipe typing, autocorrect, dictation), stock-styled accessory bar, `$EDITOR` stdin scratchpad, cursor trackpad, OSC 52 clipboard, photo upload over SSH
+- **Navigation**: stock iOS host/session lists, vertical tab/pane sheet with title-bar swipe, `muxed://` / `zjm://` deep links, last-pane restore, automatic reconnect across network changes and foreground resume
 
 ## Repo layout
 

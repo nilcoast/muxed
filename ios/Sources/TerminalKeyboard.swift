@@ -1,24 +1,51 @@
 import SwiftUI
 import UIKit
 
-/// Tactile hardware-style shell accessory bar directly above the native iOS keyboard:
-/// - Pinned left: ESC, TAB, sticky CTRL (crimson), sticky ALT (amber)
-/// - Scrollable center: arrows (with shadow-buffer sync), signals (^C/^D/^Z/^L/^R), shell symbols, HOME/END/PGUP/PGDN, Photo upload
-/// - Pinned right: 1-tap Paste, Screen Select/Copy, Keyboard show/hide toggle
+private enum KeyboardBarPalette {
+    static let barBackground = Color(.secondarySystemBackground)
+    static let keycapFill = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark ? .tertiarySystemBackground : .systemBackground
+    })
+    static let keycapPressed = Color(.systemFill)
+    static let separator = Color(.separator)
+}
+
+private struct KeyboardKeycapButtonStyle: ButtonStyle {
+    var activeFill: Color? = nil
+
+    func makeBody(configuration: Configuration) -> some View {
+        let fill: Color = if let activeFill {
+            configuration.isPressed ? activeFill.opacity(0.82) : activeFill
+        } else {
+            configuration.isPressed ? KeyboardBarPalette.keycapPressed : KeyboardBarPalette.keycapFill
+        }
+
+        configuration.label
+            .background(fill)
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .shadow(color: .black.opacity(0.14), radius: 0.5, y: 1)
+            .scaleEffect(configuration.isPressed ? 0.96 : 1.0)
+            .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
+    }
+}
+
+/// Stock-styled terminal accessory bar sitting directly above the iOS keyboard:
+/// - Pinned left: ESC, TAB, sticky CTRL, sticky ALT
+/// - Scrollable center: arrows (with shadow-buffer sync), signals, shell symbols, HOME/END/PGUP/PGDN
+/// - Pinned right: Vertical Tabs, $EDITOR scratchpad, Paste, Keyboard toggle
 struct TerminalKeyboardBar: View {
     @Binding var ctrlActive: Bool
     @Binding var altActive: Bool
     let keyboardActive: Bool
+    var hasTabBell: Bool = false
     let onSpecial: (FfiSpecialKey, UInt8) -> Void
     let onSendChar: (String, UInt8) -> Void
     let onSendText: (String) -> Void
+    let onOpenTabs: () -> Void
+    let onOpenEditor: () -> Void
     let onPasteClipboard: () -> Void
-    var onOpenEditor: (() -> Void)? = nil
-    var onOpenCopySheet: (() -> Void)? = nil
-    var onPickPhoto: (() -> Void)? = nil
-    var onTakePhoto: (() -> Void)? = nil
-    var onPasteImage: (() -> Void)? = nil
     let onToggleKeyboard: () -> Void
+
     private static let shellSymbols: [String] = [
         "/", "-", "|", "~", "$", "_", ";", ":", "=",
         "\"", "'", "`", "{", "}", "[", "]", "\\", "&", ">", "<", "*", "?"
@@ -26,13 +53,10 @@ struct TerminalKeyboardBar: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Rectangle()
-                .fill(ZjmTheme.borderSubtle)
-                .frame(height: 1)
+            Divider()
 
-            HStack(spacing: 4) {
-                // Pinned left modifier & control cluster
-                HStack(spacing: 4) {
+            HStack(spacing: 3) {
+                HStack(spacing: 3) {
                     keyButton("ESC") {
                         ZjmHaptics.light()
                         onSpecial(.esc, currentModMaskAndReset())
@@ -41,22 +65,21 @@ struct TerminalKeyboardBar: View {
                         ZjmHaptics.light()
                         onSpecial(.tab, currentModMaskAndReset())
                     }
-                    keyButton("CTRL", activeFill: ctrlActive ? ZjmTheme.accentCrimson : nil) {
+                    keyButton("CTRL", activeFill: ctrlActive ? .accentColor : nil) {
                         ZjmHaptics.medium()
                         ctrlActive.toggle()
                     }
-                    keyButton("ALT", activeFill: altActive ? ZjmTheme.accentAmber : nil) {
+                    keyButton("ALT", activeFill: altActive ? .orange : nil) {
                         ZjmHaptics.medium()
                         altActive.toggle()
                     }
                 }
                 .fixedSize(horizontal: true, vertical: false)
-                .padding(.leading, 6)
+                .padding(.leading, 4)
 
-                // Scrollable navigation, signals, and shell tokens with subtle edge fades
                 ZStack {
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 5) {
+                        HStack(spacing: 4) {
                             repeatingKeyButton("←") {
                                 ZjmHaptics.light()
                                 onSpecial(.left, currentModMaskAndReset())
@@ -102,148 +125,103 @@ struct TerminalKeyboardBar: View {
                             keyButton("END") { ZjmHaptics.light(); onSpecial(.end, currentModMaskAndReset()) }
                             repeatingKeyButton("PGUP") { ZjmHaptics.light(); onSpecial(.pageUp, currentModMaskAndReset()) }
                             repeatingKeyButton("PGDN") { ZjmHaptics.light(); onSpecial(.pageDown, currentModMaskAndReset()) }
-
-                            if onPickPhoto != nil || onTakePhoto != nil || onPasteImage != nil {
-                                barDivider
-                                Menu {
-                                    if let onTakePhoto {
-                                        Button {
-                                            ZjmHaptics.light()
-                                            onTakePhoto()
-                                        } label: {
-                                            Label("Take Photo", systemImage: "camera")
-                                        }
-                                    }
-                                    if let onPickPhoto {
-                                        Button {
-                                            ZjmHaptics.light()
-                                            onPickPhoto()
-                                        } label: {
-                                            Label("Photo Library", systemImage: "photo.on.rectangle")
-                                        }
-                                    }
-                                    if let onPasteImage {
-                                        Button {
-                                            ZjmHaptics.light()
-                                            onPasteImage()
-                                        } label: {
-                                            Label("Paste Clipboard Image", systemImage: "doc.on.clipboard")
-                                        }
-                                    }
-                                } label: {
-                                    Image(systemName: "camera.on.rectangle")
-                                        .font(.system(size: 13, weight: .semibold))
-                                        .foregroundStyle(ZjmTheme.textPrimary)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 7)
-                                        .background(ZjmTheme.surfaceRaised)
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: ZjmMetrics.radiusKeycap, style: .continuous)
-                                                .stroke(ZjmTheme.borderSubtle, lineWidth: 1)
-                                        )
-                                        .clipShape(RoundedRectangle(cornerRadius: ZjmMetrics.radiusKeycap, style: .continuous))
-                                }
-                                .accessibilityLabel("Upload Photo, Camera, or Clipboard Image")
-                            }
                         }
-                        .padding(.horizontal, 8)
+                        .padding(.horizontal, 6)
                     }
 
-                    // Edge fades hint horizontal scrollability (bounded to bar height)
                     HStack(spacing: 0) {
                         LinearGradient(
-                            colors: [ZjmTheme.bgBase, ZjmTheme.bgBase.opacity(0)],
+                            colors: [KeyboardBarPalette.barBackground, KeyboardBarPalette.barBackground.opacity(0)],
                             startPoint: .leading,
                             endPoint: .trailing
                         )
-                        .frame(width: 10)
+                        .frame(width: 8)
                         Spacer()
                         LinearGradient(
-                            colors: [ZjmTheme.bgBase.opacity(0), ZjmTheme.bgBase],
+                            colors: [KeyboardBarPalette.barBackground.opacity(0), KeyboardBarPalette.barBackground],
                             startPoint: .leading,
                             endPoint: .trailing
                         )
-                        .frame(width: 10)
+                        .frame(width: 8)
                     }
                     .allowsHitTesting(false)
                 }
                 .frame(height: 32)
 
-                Rectangle()
-                    .fill(ZjmTheme.borderSubtle)
-                    .frame(width: 1, height: 22)
+                HStack(spacing: 3) {
+                    Button {
+                        ZjmHaptics.light()
+                        onOpenTabs()
+                    } label: {
+                        Image(systemName: "square.on.square")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.primary)
+                            .overlay(alignment: .topTrailing) {
+                                if hasTabBell {
+                                    Circle()
+                                        .fill(.orange)
+                                        .frame(width: 6, height: 6)
+                                        .offset(x: 3, y: -3)
+                                }
+                            }
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 7)
+                    }
+                    .buttonStyle(KeyboardKeycapButtonStyle())
+                    .accessibilityLabel("Tabs and Panes")
 
-                // Pinned right cluster: 1-tap Paste, $EDITOR scratchpad, Select/Copy Screen, Keyboard toggle
-                HStack(spacing: 4) {
+                    Button {
+                        ZjmHaptics.light()
+                        onOpenEditor()
+                    } label: {
+                        Image(systemName: "square.and.pencil")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.primary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 7)
+                    }
+                    .buttonStyle(KeyboardKeycapButtonStyle())
+                    .accessibilityLabel("Open Stdin Editor")
+
                     Button {
                         ZjmHaptics.light()
                         onPasteClipboard()
                     } label: {
                         Image(systemName: "doc.on.clipboard")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(ZjmTheme.textPrimary)
-                            .padding(.horizontal, 7)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.primary)
+                            .padding(.horizontal, 6)
                             .padding(.vertical, 7)
                     }
-                    .buttonStyle(ZjmKeycapButtonStyle())
+                    .buttonStyle(KeyboardKeycapButtonStyle())
                     .accessibilityLabel("Paste Clipboard")
-
-                    if let onOpenEditor {
-                        Button {
-                            ZjmHaptics.light()
-                            onOpenEditor()
-                        } label: {
-                            Image(systemName: "square.and.pencil")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(ZjmTheme.textPrimary)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 7)
-                        }
-                        .buttonStyle(ZjmKeycapButtonStyle())
-                        .accessibilityLabel("Open Stdin Editor")
-                    }
-
-                    if let onOpenCopySheet {
-                        Button {
-                            ZjmHaptics.light()
-                            onOpenCopySheet()
-                        } label: {
-                            Image(systemName: "text.viewfinder")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(ZjmTheme.textPrimary)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 7)
-                        }
-                        .buttonStyle(ZjmKeycapButtonStyle())
-                        .accessibilityLabel("Select & Copy Screen")
-                    }
 
                     Button {
                         ZjmHaptics.light()
                         onToggleKeyboard()
                     } label: {
                         Image(systemName: keyboardActive ? "keyboard.chevron.compact.down" : "keyboard")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(keyboardActive ? ZjmTheme.textPrimary : ZjmTheme.accentCrimson)
-                            .padding(.horizontal, 7)
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(keyboardActive ? Color.primary : Color.accentColor)
+                            .padding(.horizontal, 6)
                             .padding(.vertical, 7)
                     }
-                    .buttonStyle(ZjmKeycapButtonStyle())
+                    .buttonStyle(KeyboardKeycapButtonStyle())
                     .accessibilityLabel(keyboardActive ? "Hide Keyboard" : "Show Keyboard")
                 }
                 .fixedSize(horizontal: true, vertical: false)
-                .padding(.trailing, 6)
+                .padding(.trailing, 4)
             }
             .frame(height: 44)
-            .background(ZjmTheme.bgBase)
+            .background(KeyboardBarPalette.barBackground)
         }
         .fixedSize(horizontal: false, vertical: true)
     }
 
     private var barDivider: some View {
         Rectangle()
-            .fill(ZjmTheme.borderSubtle)
-            .frame(width: 1, height: 18)
+            .fill(KeyboardBarPalette.separator)
+            .frame(width: 0.5, height: 18)
             .padding(.horizontal, 1)
     }
 
@@ -268,15 +246,15 @@ struct TerminalKeyboardBar: View {
     ) -> some View {
         Button(action: action) {
             Text(title)
-                .font(ZjmType.keycap)
-                .foregroundStyle(activeFill != nil ? ZjmTheme.textOnAccent : ZjmTheme.textPrimary)
+                .font(.system(size: 12, weight: .medium, design: .monospaced))
+                .foregroundStyle(activeFill != nil ? Color.white : Color.primary)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
                 .frame(minWidth: minWidth)
-                .padding(.horizontal, minWidth == nil ? 7 : 5)
+                .padding(.horizontal, minWidth == nil ? 5.5 : 4)
                 .padding(.vertical, 6)
         }
-        .buttonStyle(ZjmKeycapButtonStyle(activeFill: activeFill))
+        .buttonStyle(KeyboardKeycapButtonStyle(activeFill: activeFill))
     }
 
     private func repeatingKeyButton(
@@ -288,7 +266,6 @@ struct TerminalKeyboardBar: View {
     }
 }
 
-/// Keycap button that fires once on normal tap and auto-repeats while held down without blocking ScrollView panning.
 private struct RepeatingKeycapButton: View {
     let title: String
     var minWidth: CGFloat? = nil
@@ -305,12 +282,12 @@ private struct RepeatingKeycapButton: View {
             }
         } label: {
             Text(title)
-                .font(ZjmType.keycap)
-                .foregroundStyle(ZjmTheme.textPrimary)
+                .font(.system(size: 12, weight: .medium, design: .monospaced))
+                .foregroundStyle(.primary)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
                 .frame(minWidth: minWidth)
-                .padding(.horizontal, minWidth == nil ? 7 : 5)
+                .padding(.horizontal, minWidth == nil ? 5.5 : 4)
                 .padding(.vertical, 6)
         }
         .buttonStyle(RepeatingKeycapStyle(didRepeat: $didRepeat, onRepeat: action))
@@ -338,17 +315,13 @@ private struct RepeatingKeycapBody: View {
     @State private var repeatTask: Task<Void, Never>?
 
     var body: some View {
-        let fill = configuration.isPressed ? ZjmTheme.surfacePressed : ZjmTheme.surfaceRaised
-        let stroke = configuration.isPressed ? ZjmTheme.borderStrong : ZjmTheme.borderSubtle
+        let fill = configuration.isPressed ? KeyboardBarPalette.keycapPressed : KeyboardBarPalette.keycapFill
 
         configuration.label
             .background(fill)
-            .overlay(
-                RoundedRectangle(cornerRadius: ZjmMetrics.radiusKeycap, style: .continuous)
-                    .stroke(stroke, lineWidth: 1)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: ZjmMetrics.radiusKeycap, style: .continuous))
-            .scaleEffect(configuration.isPressed ? 0.95 : 1.0)
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .shadow(color: .black.opacity(0.14), radius: 0.5, y: 1)
+            .scaleEffect(configuration.isPressed ? 0.96 : 1.0)
             .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
             .onChange(of: configuration.isPressed) { _, pressed in
                 repeatTask?.cancel()
@@ -371,10 +344,6 @@ private struct RepeatingKeycapBody: View {
     }
 }
 
-// MARK: - Native UITextInput Synchronized Terminal Input Bridge (Termius-style)
-
-/// Controller allowing `SessionWorkspaceView` (accessory bar arrows, Paste, tab/pane switches)
-/// to stay 100% synchronized with the `UITextInput` shadow line buffer.
 @MainActor
 final class TerminalInputController: ObservableObject {
     let buffer = TerminalTextBuffer()
@@ -415,17 +384,11 @@ final class TerminalInputController: ObservableObject {
     }
 }
 
-/// Invisible full-featured `UITextInput` responder that gives the terminal native iOS keyboard
-/// intelligence directly — QuickPath swipe typing, autocorrect, QuickType suggestions,
-/// double-space-for-period, voice dictation (`markedText`), and spacebar trackpad cursor drag —
-/// with ZERO extra compose bar or modal chrome. Every iOS edit is diffed by `TerminalTextBuffer`
-/// into minimal terminal keystrokes (`backspace`, `moveLeft`/`moveRight`, `text`, `paste`).
 struct TerminalKeyInput: UIViewRepresentable {
     @Binding var isFirstResponder: Bool
     @Binding var ctrlActive: Bool
     @Binding var altActive: Bool
     var autocorrectEnabled: Bool = true
-    var doubleSpacePeriod: Bool = true
     let controller: TerminalInputController
     let onOps: ([TerminalInputOp]) -> Void
     let onSpecial: (FfiSpecialKey, UInt8) -> Void
@@ -433,6 +396,7 @@ struct TerminalKeyInput: UIViewRepresentable {
     var onTrackpadHUD: ((String?) -> Void)? = nil
 
     func makeUIView(context: Context) -> NativeTerminalTextInputView {
+        controller.buffer.doubleSpacePeriodEnabled = false
         let view = NativeTerminalTextInputView(buffer: controller.buffer)
         view.coordinator = context.coordinator
         controller.activeView = view
@@ -443,7 +407,7 @@ struct TerminalKeyInput: UIViewRepresentable {
     func updateUIView(_ uiView: NativeTerminalTextInputView, context: Context) {
         context.coordinator.parent = self
         controller.activeView = uiView
-        controller.buffer.doubleSpacePeriodEnabled = doubleSpacePeriod
+        controller.buffer.doubleSpacePeriodEnabled = false
 
         let traitsChanged = applyTraits(to: uiView)
         if traitsChanged && uiView.isFirstResponder {
@@ -523,8 +487,6 @@ struct TerminalKeyInput: UIViewRepresentable {
         }
 
         func handleTrackpadStep(_ direction: TrackpadDirection) {
-            // Mutate buffer directly during floating cursor without firing UITextInputDelegate
-            // notifications mid-gesture; `endFloatingCursor()` notifies UIKit once on release.
             let buf = parent.controller.buffer
             switch direction {
             case .left:
@@ -650,8 +612,6 @@ struct TerminalKeyInput: UIViewRepresentable {
     }
 }
 
-// MARK: - UITextPosition / UITextRange for NativeTerminalTextInputView
-
 private final class BufferTextPosition: UITextPosition {
     let offset: Int
     init(_ offset: Int) { self.offset = offset }
@@ -666,7 +626,6 @@ private final class BufferTextRange: UITextRange {
     override var isEmpty: Bool { range.length == 0 }
 }
 
-/// First-class `UITextInput` view backed by `TerminalTextBuffer`.
 final class NativeTerminalTextInputView: UIView, UITextInput {
     weak var coordinator: TerminalKeyInput.Coordinator?
     let buffer: TerminalTextBuffer
@@ -678,7 +637,6 @@ final class NativeTerminalTextInputView: UIView, UITextInput {
     private let selectionHaptic = UISelectionFeedbackGenerator()
     private var lastHapticTime: CFTimeInterval = 0
 
-    // UITextInputTraits — tuned for natural iOS typing without corrupting shell syntax
     var autocorrectionType: UITextAutocorrectionType = .yes
     var autocapitalizationType: UITextAutocapitalizationType = .none
     var spellCheckingType: UITextSpellCheckingType = .yes
@@ -715,16 +673,10 @@ final class NativeTerminalTextInputView: UIView, UITextInput {
         inputDelegate?.textDidChange(self)
     }
 
-    // MARK: - UIKeyInput
-
-    var hasText: Bool {
-        // Always true so Backspace works even when shadow buffer is empty (e.g. remote prompt text).
-        true
-    }
+    var hasText: Bool { true }
 
     func insertText(_ text: String) {
         let modMask = coordinator?.consumeModifiers() ?? 0
-        // UIKit-initiated edits must NOT fire inputDelegate.textWillChange/textDidChange.
         let ops = buffer.insertText(text, modMask: modMask)
         coordinator?.emit(ops)
     }
@@ -734,8 +686,6 @@ final class NativeTerminalTextInputView: UIView, UITextInput {
         let ops = buffer.deleteBackward(modMask: modMask)
         coordinator?.emit(ops)
     }
-
-    // MARK: - UITextInput: Text & Ranges
 
     var beginningOfDocument: UITextPosition { BufferTextPosition(0) }
     var endOfDocument: UITextPosition { BufferTextPosition(buffer.utf16Length) }
@@ -774,8 +724,6 @@ final class NativeTerminalTextInputView: UIView, UITextInput {
         let ops = buffer.unmarkText()
         coordinator?.emit(ops)
     }
-
-    // MARK: - UITextInput: Positions & Offsets
 
     func textRange(from fromPosition: UITextPosition, to toPosition: UITextPosition) -> UITextRange? {
         guard let a = fromPosition as? BufferTextPosition,
@@ -842,8 +790,6 @@ final class NativeTerminalTextInputView: UIView, UITextInput {
 
     func setBaseWritingDirection(_ writingDirection: NSWritingDirection, for range: UITextRange) {}
 
-    // MARK: - UITextInput: Geometry (enables spacebar trackpad cursor & iOS selection plumbing)
-
     func firstRect(for range: UITextRange) -> CGRect {
         caretRect(for: BufferTextPosition(buffer.selectionLocation))
     }
@@ -878,7 +824,6 @@ final class NativeTerminalTextInputView: UIView, UITextInput {
     func endFloatingCursor() {
         floatingStepper.end()
         coordinator?.handleFloatingCursorState(false)
-        // Re-sync UIKit selection/document state once after floating cursor finishes.
         syncInputDelegateChange {}
     }
 
@@ -899,8 +844,6 @@ final class NativeTerminalTextInputView: UIView, UITextInput {
         guard let pos = closestPosition(to: point) as? BufferTextPosition else { return nil }
         return BufferTextRange(NSRange(location: pos.offset, length: 0))
     }
-
-    // MARK: - Hardware Keyboard & Paste
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         var handled = false

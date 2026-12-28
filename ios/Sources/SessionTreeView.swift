@@ -1,26 +1,5 @@
 import SwiftUI
 
-struct AgentStatusBadge: View {
-    let status: FfiAgentStatus
-
-    var body: some View {
-        if let (text, color) = badge {
-            ZjmBadge(text: text, color: color)
-        }
-    }
-
-    private var badge: (String, Color)? {
-        switch status {
-        case .working: return ("working", ZjmTheme.accentMauve)
-        case .waiting: return ("waiting", ZjmTheme.accentAmber)
-        case .done: return ("done", ZjmTheme.accentOlive)
-        case .exitedOk: return ("exited", ZjmTheme.textMuted)
-        case .exitedError: return ("failed", ZjmTheme.accentDanger)
-        case .unknown: return nil
-        }
-    }
-}
-
 private struct SessionLaunchDestination: Identifiable, Hashable {
     let id = UUID()
     let name: String
@@ -37,6 +16,7 @@ struct HostDetailView: View {
     private var appearanceMode: ZjmAppearanceMode {
         ZjmAppearanceMode(rawValue: appearanceRaw) ?? .system
     }
+
     @State private var sessions: [FfiSession] = []
     @State private var loading = false
     @State private var errorText: String?
@@ -48,62 +28,71 @@ struct HostDetailView: View {
     @State private var creatingSession = false
     @State private var activeDestination: SessionLaunchDestination?
 
+    private var connectionFooter: String {
+        let outcome = resolvedOutcome ?? app.resolvedEndpoints[host.id]
+        if let kind = outcome?.linkKind, let ip = outcome?.lastResolvedIP {
+            return "\(kind.rawValue) · \(ip)"
+        }
+        return host.port == 22 ? "\(host.user)@\(host.host)" : "\(host.user)@\(host.host):\(host.port)"
+    }
+
     var body: some View {
-        ZStack {
-            ZjmTheme.bgBase.ignoresSafeArea()
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: ZjmMetrics.md) {
-                    // Connection Telemetry Strip
-                    telemetryStrip
-
-                    // TOFU Host-Key Mismatch or Error Banner
-                    if let mismatch = hostKeyMismatch {
-                        tofuMismatchBanner(expected: mismatch.expected, actual: mismatch.actual)
-                    } else if let errorText {
-                        ZjmBanner(
-                            kind: .danger,
-                            title: "Connection Error",
-                            detail: errorText,
-                            actionLabel: "Retry"
-                        ) {
-                            Task { await loadSessions(forceResolve: true) }
-                        }
-                    }
-
-                    // Sessions list
-                    VStack(alignment: .leading, spacing: ZjmMetrics.sm) {
-                        ZjmSectionHeader(
-                            "Sessions",
-                            trailing: sessions.isEmpty ? nil : "\(sessions.count) active"
-                        )
-
-                        if loading && sessions.isEmpty {
-                            HStack(spacing: ZjmMetrics.md) {
-                                ProgressView()
-                                    .tint(ZjmTheme.accentCrimson)
-                                Text("Connecting to \(host.host)…")
-                                    .font(ZjmType.rowSubtitle)
-                                    .foregroundStyle(ZjmTheme.textSecondary)
-                                Spacer()
-                            }
-                            .zjmCard(padding: ZjmMetrics.lg)
-                        } else if sessions.isEmpty {
-                            emptySessionsCard
-                        } else {
-                            VStack(spacing: ZjmMetrics.sm) {
-                                ForEach(sessions, id: \.sessionKey) { sess in
-                                    sessionCard(sess)
-                                }
-                            }
-                        }
+        List {
+            if let mismatch = hostKeyMismatch {
+                tofuMismatchSection(expected: mismatch.expected, actual: mismatch.actual)
+            } else if let errorText {
+                Section("Connection Error") {
+                    Text(errorText)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Button("Retry") {
+                        ZjmHaptics.light()
+                        Task { await loadSessions(forceResolve: true) }
                     }
                 }
-                .padding(ZjmMetrics.lg)
             }
-            .refreshable {
-                await loadSessions(forceResolve: true)
+
+            if loading && sessions.isEmpty {
+                Section {
+                    HStack(spacing: 12) {
+                        ProgressView()
+                        Text("Connecting to \(host.host)…")
+                            .foregroundStyle(.secondary)
+                    }
+                } footer: {
+                    Text(connectionFooter)
+                }
+            } else if !sessions.isEmpty {
+                Section {
+                    ForEach(sessions, id: \.sessionKey) { sess in
+                        sessionRow(sess)
+                    }
+                } header: {
+                    Text("Sessions")
+                } footer: {
+                    Text(connectionFooter)
+                }
             }
+        }
+        .listStyle(.insetGrouped)
+        .overlay {
+            if !loading && sessions.isEmpty && errorText == nil && hostKeyMismatch == nil {
+                ContentUnavailableView {
+                    Label("No Active Sessions", systemImage: "rectangle.stack")
+                } description: {
+                    Text("No zellij or tmux sockets found on \(host.name).")
+                } actions: {
+                    Button("New Session") {
+                        ZjmHaptics.light()
+                        newSessionName = ""
+                        showCreateSession = true
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            }
+        }
+        .refreshable {
+            await loadSessions(forceResolve: true)
         }
         .navigationTitle(host.name)
         .navigationBarTitleDisplayMode(.inline)
@@ -115,10 +104,8 @@ struct HostDetailView: View {
                     showCreateSession = true
                 } label: {
                     Image(systemName: "plus")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(ZjmTheme.accentCrimson)
                 }
-                .accessibilityLabel("Create Session")
+                .accessibilityLabel("New Session")
             }
         }
         .navigationDestination(item: $activeDestination) { dest in
@@ -140,7 +127,6 @@ struct HostDetailView: View {
                 onCreate: { Task { await createSession() } }
             )
             .preferredColorScheme(appearanceMode.preferredColorScheme)
-            .tint(ZjmTheme.accentCrimson)
             .presentationDetents([.medium])
         }
         .task {
@@ -151,184 +137,94 @@ struct HostDetailView: View {
         }
     }
 
-    private var telemetryStrip: some View {
-        let outcome = resolvedOutcome ?? app.resolvedEndpoints[host.id]
-        let ip = outcome?.lastResolvedIP
-        let kind = outcome?.linkKind
+    private func tofuMismatchSection(expected: String, actual: String) -> some View {
+        Section {
+            Label("SSH Host Key Changed", systemImage: "exclamationmark.shield.fill")
+                .font(.headline)
+                .foregroundStyle(.orange)
 
-        return HStack(spacing: ZjmMetrics.sm) {
-            Circle()
-                .fill(ip != nil ? (kind?.badgeColor ?? ZjmTheme.accentOlive) : ZjmTheme.textMuted)
-                .frame(width: 8, height: 8)
-
-            if let kind, let ip {
-                Text("\(kind.rawValue) · \(ip)")
-                    .font(ZjmType.rowSubtitle)
-                    .foregroundStyle(kind.badgeColor)
-                    .lineLimit(1)
-            } else {
-                Text("\(host.user)@\(host.host):\(host.port)")
-                    .font(ZjmType.rowSubtitle)
-                    .foregroundStyle(ZjmTheme.textSecondary)
-                    .lineLimit(1)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Expected")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text(expected)
+                    .font(.caption.monospaced())
+                    .textSelection(.enabled)
             }
 
-            Spacer(minLength: 4)
-
-            if !sessions.isEmpty {
-                Text("\(sessions.count)s")
-                    .font(ZjmType.micro)
-                    .foregroundStyle(ZjmTheme.textMuted)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Received")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text(actual)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.orange)
+                    .textSelection(.enabled)
             }
 
-            Button {
-                ZjmHaptics.light()
-                Task { await loadSessions(forceResolve: true) }
-            } label: {
-                Group {
-                    if loading {
-                        ProgressView()
-                            .tint(ZjmTheme.accentAmber)
-                            .scaleEffect(0.75)
-                    } else {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(ZjmTheme.textSecondary)
-                    }
-                }
-                .frame(width: 30, height: 30)
-                .background(ZjmTheme.surfaceRaised)
-                .clipShape(RoundedRectangle(cornerRadius: ZjmMetrics.radiusControl, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .disabled(loading)
-            .accessibilityLabel("Re-resolve and Refresh")
-        }
-        .zjmCard(padding: 10)
-    }
-
-    private func tofuMismatchBanner(expected: String, actual: String) -> some View {
-        VStack(alignment: .leading, spacing: ZjmMetrics.sm) {
-            HStack(spacing: ZjmMetrics.sm) {
-                Image(systemName: "exclamationmark.shield.fill")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(ZjmTheme.accentAmber)
-                Text("SSH Host Key Changed")
-                    .font(ZjmType.rowTitle)
-                    .foregroundStyle(ZjmTheme.textPrimary)
-            }
-
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .top, spacing: 8) {
-                    Text("EXPECTED")
-                        .font(ZjmType.micro)
-                        .foregroundStyle(ZjmTheme.textMuted)
-                        .frame(width: 64, alignment: .leading)
-                    Text(expected)
-                        .font(ZjmType.previewCode)
-                        .foregroundStyle(ZjmTheme.textSecondary)
-                        .textSelection(.enabled)
-                }
-                HStack(alignment: .top, spacing: 8) {
-                    Text("RECEIVED")
-                        .font(ZjmType.micro)
-                        .foregroundStyle(ZjmTheme.accentAmber)
-                        .frame(width: 64, alignment: .leading)
-                    Text(actual)
-                        .font(ZjmType.previewCode)
-                        .foregroundStyle(ZjmTheme.accentAmber)
-                        .textSelection(.enabled)
-                }
-            }
-            .padding(8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(ZjmTheme.bgTerminal)
-            .overlay(
-                RoundedRectangle(cornerRadius: ZjmMetrics.radiusControl, style: .continuous)
-                    .stroke(ZjmTheme.borderSubtle, lineWidth: 1)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: ZjmMetrics.radiusControl, style: .continuous))
-
-            Button {
+            Button("Trust New Key & Retry") {
                 ZjmHaptics.success()
                 KeychainStore.pinHostKey(actual, host: host.host, port: host.port)
                 app.invalidateClient(for: host)
                 hostKeyMismatch = nil
                 Task { await loadSessions(forceResolve: true) }
-            } label: {
-                Text("Trust New Key & Retry")
-                    .frame(maxWidth: .infinity)
             }
-            .buttonStyle(ZjmPrimaryButtonStyle(fill: ZjmTheme.accentCrimson))
+            .foregroundStyle(.red)
         }
-        .padding(ZjmMetrics.md)
-        .background(ZjmTheme.surface)
-        .overlay(
-            RoundedRectangle(cornerRadius: ZjmMetrics.radiusCard, style: .continuous)
-                .stroke(ZjmTheme.accentAmber.opacity(0.7), lineWidth: 1.25)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: ZjmMetrics.radiusCard, style: .continuous))
     }
 
-    private func sessionCard(_ sess: FfiSession) -> some View {
+    private func sessionRow(_ sess: FfiSession) -> some View {
         let remembered = app.rememberedLocation(hostId: host.id, session: sess.name, mux: sess.mux)
         let lastForHost = app.lastWorkspace(for: host)
         let isMostRecent = lastForHost?.session == sess.name && lastForHost?.muxKind == sess.mux
 
-        return Button {
-            ZjmHaptics.light()
-            activeDestination = SessionLaunchDestination(
-                name: sess.name,
+        return NavigationLink {
+            SessionWorkspaceView(
+                host: host,
+                session: sess.name,
                 mux: sess.mux,
                 initialTabPosition: remembered?.tabPosition,
                 initialPaneId: remembered?.paneId
             )
         } label: {
-            HStack(spacing: ZjmMetrics.md) {
-                Circle()
-                    .fill(sess.attached ? ZjmTheme.accentOlive : ZjmTheme.textMuted.opacity(0.65))
-                    .frame(width: 8, height: 8)
-
-                VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(sess.name)
-                            .font(ZjmType.rowTitle)
-                            .foregroundStyle(ZjmTheme.textPrimary)
+                            .font(.body.weight(isMostRecent ? .semibold : .regular))
                             .lineLimit(1)
-                        if isMostRecent {
-                            ZjmBadge(text: "last", color: ZjmTheme.accentCrimson)
+                        if sess.attached {
+                            Circle()
+                                .fill(.green)
+                                .frame(width: 6, height: 6)
                         }
                     }
 
                     if let hint = rememberedHint(remembered) {
                         Text(hint)
-                            .font(ZjmType.rowSubtitle)
-                            .foregroundStyle(ZjmTheme.textSecondary)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                             .lineLimit(1)
                     } else if let windows = sess.windowCount {
                         Text("\(windows) \(windows == 1 ? "window" : "windows")\(sess.attached ? " · attached" : "")")
-                            .font(ZjmType.rowSubtitle)
-                            .foregroundStyle(sess.attached ? ZjmTheme.accentAmber : ZjmTheme.textSecondary)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                             .lineLimit(1)
                     } else if sess.attached {
                         Text("attached")
-                            .font(ZjmType.rowSubtitle)
-                            .foregroundStyle(ZjmTheme.accentAmber)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                 }
 
                 Spacer(minLength: 8)
 
-                MuxBadge(mux: sess.mux)
-
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(ZjmTheme.textMuted)
+                Text(sess.mux == .tmux ? "tm" : "zj")
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
             }
-            .frame(minHeight: ZjmMetrics.minNavTarget)
-            .zjmCard(highlighted: isMostRecent, padding: ZjmMetrics.md)
+            .padding(.vertical, 2)
         }
-        .buttonStyle(ZjmCardButtonStyle())
     }
 
     private func rememberedHint(_ loc: LastActiveWorkspace?) -> String? {
@@ -347,33 +243,6 @@ struct HostDetailView: View {
             parts.append(loc.muxKind == .tmux ? "%\(paneId)" : "pane \(paneId)")
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
-    }
-
-    private var emptySessionsCard: some View {
-        VStack(alignment: .leading, spacing: ZjmMetrics.md) {
-            HStack(spacing: ZjmMetrics.sm) {
-                Image(systemName: "rectangle.stack.badge.plus")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(ZjmTheme.accentAmber)
-                Text("No active Zellij or Tmux sessions")
-                    .font(ZjmType.rowTitle)
-                    .foregroundStyle(ZjmTheme.textPrimary)
-            }
-            Text("Spin up a fresh Zellij or Tmux session on \(host.name) and attach immediately.")
-                .font(ZjmType.rowSubtitle)
-                .foregroundStyle(ZjmTheme.textSecondary)
-
-            Button {
-                ZjmHaptics.light()
-                newSessionName = ""
-                showCreateSession = true
-            } label: {
-                Label("Create Session", systemImage: "plus")
-            }
-            .buttonStyle(ZjmPrimaryButtonStyle())
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .zjmCard(padding: ZjmMetrics.lg)
     }
 
     private func loadSessions(forceResolve: Bool = false) async {
@@ -446,19 +315,10 @@ private struct CreateSessionSheet: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                ZjmTheme.bgBase.ignoresSafeArea()
-
-                VStack(alignment: .leading, spacing: ZjmMetrics.lg) {
-                    VStack(alignment: .leading, spacing: ZjmMetrics.sm) {
-                        ZjmSectionHeader("Session Name", trailing: hostName)
-                        TextField(
-                            "",
-                            text: $sessionName,
-                            prompt: Text("e.g. phone, dev, prod").foregroundStyle(ZjmTheme.textMuted)
-                        )
-                        .font(ZjmType.rowTitle)
-                        .foregroundStyle(ZjmTheme.textPrimary)
+            Form {
+                Section {
+                    TextField("Session name (e.g. main, dev)", text: $sessionName)
+                        .font(.body.monospaced())
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .submitLabel(.go)
@@ -466,82 +326,39 @@ private struct CreateSessionSheet: View {
                         .onSubmit {
                             if canCreate { onCreate() }
                         }
-                        .zjmCard(highlighted: nameFocused, padding: ZjmMetrics.md)
-                    }
-
-                    VStack(alignment: .leading, spacing: ZjmMetrics.sm) {
-                        ZjmSectionHeader("Multiplexer")
-                        HStack(spacing: ZjmMetrics.sm) {
-                            muxOptionButton(title: "Zellij", badge: "zj", kind: .zellij, accent: ZjmTheme.accentCrimson)
-                            muxOptionButton(title: "Tmux", badge: "tm", kind: .tmux, accent: ZjmTheme.accentOlive)
-                        }
-                    }
-
-                    Button {
-                        if canCreate { onCreate() }
-                    } label: {
-                        HStack(spacing: 8) {
-                            if creating {
-                                ProgressView()
-                                    .tint(ZjmTheme.textOnAccent)
-                                    .scaleEffect(0.8)
-                            }
-                            Text(creating ? "Creating…" : "Create & Attach")
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(ZjmPrimaryButtonStyle())
-                    .disabled(!canCreate)
-                    .opacity(canCreate ? 1.0 : 0.45)
-
-                    Spacer()
+                } header: {
+                    Text("Session")
+                } footer: {
+                    Text("Created on \(hostName).")
                 }
-                .padding(ZjmMetrics.lg)
+
+                Section("Multiplexer") {
+                    Picker("Multiplexer", selection: $mux) {
+                        Text("Zellij").tag(FfiMuxKind.zellij)
+                        Text("Tmux").tag(FfiMuxKind.tmux)
+                    }
+                    .pickerStyle(.segmented)
+                }
             }
             .navigationTitle("New Session")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", action: onCancel)
-                        .foregroundStyle(ZjmTheme.textSecondary)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Create", action: onCreate)
-                        .foregroundStyle(canCreate ? ZjmTheme.accentCrimson : ZjmTheme.textMuted)
-                        .disabled(!canCreate)
+                    if creating {
+                        ProgressView()
+                    } else {
+                        Button("Create", action: onCreate)
+                            .disabled(!canCreate)
+                    }
                 }
             }
             .onAppear {
                 nameFocused = true
             }
         }
-    }
-
-    private func muxOptionButton(title: String, badge: String, kind: FfiMuxKind, accent: Color) -> some View {
-        let selected = mux == kind
-        return Button {
-            ZjmHaptics.light()
-            mux = kind
-        } label: {
-            HStack(spacing: 8) {
-                Text(title)
-                    .font(ZjmType.rowTitle)
-                    .foregroundStyle(selected ? ZjmTheme.textOnAccent : ZjmTheme.textPrimary)
-                Spacer()
-                Text(badge)
-                    .font(ZjmType.micro)
-                    .foregroundStyle(selected ? ZjmTheme.textOnAccent.opacity(0.85) : accent)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 12)
-            .background(selected ? accent : ZjmTheme.surfaceRaised)
-            .overlay(
-                RoundedRectangle(cornerRadius: ZjmMetrics.radiusControl, style: .continuous)
-                    .stroke(selected ? accent : ZjmTheme.borderSubtle, lineWidth: 1)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: ZjmMetrics.radiusControl, style: .continuous))
-        }
-        .buttonStyle(.plain)
     }
 }
 
@@ -551,380 +368,269 @@ private extension FfiSession {
     }
 }
 
-/// Secondary overview sheet showing all tabs and panes in the active session with agent status badges.
-struct SessionOverviewSheet: View {
+/// Stock iOS vertical tab & pane switcher for the active multiplexer session.
+struct VerticalTabsSheet: View {
     @Environment(\.dismiss) private var dismiss
 
-    let host: SavedHost
     let session: String
     let mux: FfiMuxKind
     let tabs: [FfiTab]
     let panes: [FfiPane]
+    let activeTabPosition: UInt32
+    let activePaneId: UInt32?
+    let onSelectTab: (FfiTab) -> Void
     let onSelectPane: (FfiPane) -> Void
-    let onLaunchAgent: () -> Void
+    let onNewTab: () -> Void
+    let onSplitRight: (FfiTab) -> Void
+    let onSplitDown: (FfiTab) -> Void
+    let onRenameTab: (FfiTab) -> Void
+    let onCloseTab: (FfiTab) -> Void
+    let onRenamePane: (FfiPane) -> Void
+    let onClosePane: (FfiPane) -> Void
     let onRefresh: () -> Void
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                ZjmTheme.bgBase.ignoresSafeArea()
-
-                ScrollView {
-                    VStack(alignment: .leading, spacing: ZjmMetrics.lg) {
-                        if tabs.isEmpty {
-                            HStack(spacing: ZjmMetrics.md) {
-                                ProgressView()
-                                    .tint(ZjmTheme.accentCrimson)
-                                Text("Loading tabs & panes…")
-                                    .font(ZjmType.rowSubtitle)
-                                    .foregroundStyle(ZjmTheme.textSecondary)
-                                Spacer()
-                            }
-                            .zjmCard(padding: ZjmMetrics.lg)
-                        }
-
-                        ForEach(tabs, id: \.tabId) { tab in
-                            let tabPanes = panes.filter { $0.tabPosition == tab.position }
-                            VStack(alignment: .leading, spacing: ZjmMetrics.sm) {
-                                HStack(spacing: ZjmMetrics.sm) {
-                                    ZjmSectionHeader(
-                                        "Tab \(tab.position + 1): \(tab.name.isEmpty ? "tab" : tab.name)",
-                                        trailing: "\(tabPanes.count) \(tabPanes.count == 1 ? "pane" : "panes")"
-                                    )
-                                    if tab.isShared {
-                                        ZjmBadge(text: "desktop", color: ZjmTheme.accentAmber)
-                                    }
-                                }
-
-                                VStack(spacing: ZjmMetrics.sm) {
-                                    ForEach(tabPanes, id: \.id) { pane in
-                                        Button {
-                                            ZjmHaptics.light()
-                                            onSelectPane(pane)
-                                            dismiss()
-                                        } label: {
-                                            HStack(spacing: ZjmMetrics.md) {
-                                                Circle()
-                                                    .fill(pane.focused ? ZjmTheme.accentOlive : ZjmTheme.textMuted.opacity(0.55))
-                                                    .frame(width: 7, height: 7)
-
-                                                VStack(alignment: .leading, spacing: 3) {
-                                                    HStack(spacing: 6) {
-                                                        Text(pane.title.isEmpty ? (mux == .tmux ? "%\(pane.id)" : "pane \(pane.id)") : pane.title)
-                                                            .font(ZjmType.rowTitle)
-                                                            .foregroundStyle(ZjmTheme.textPrimary)
-                                                            .lineLimit(1)
-                                                        AgentStatusBadge(status: pane.agentStatus)
-                                                    }
-                                                    Text("\(pane.cols)×\(pane.rows)  \(pane.command)")
-                                                        .font(ZjmType.rowSubtitle)
-                                                        .foregroundStyle(ZjmTheme.textSecondary)
-                                                        .lineLimit(1)
-                                                }
-
-                                                Spacer(minLength: 4)
-
-                                                Image(systemName: "chevron.right")
-                                                    .font(.system(size: 11, weight: .semibold))
-                                                    .foregroundStyle(ZjmTheme.textMuted)
-                                            }
-                                            .zjmCard(highlighted: pane.focused, padding: ZjmMetrics.md)
-                                        }
-                                        .buttonStyle(ZjmCardButtonStyle())
-                                    }
-                                }
-                            }
+            List {
+                if tabs.isEmpty {
+                    Section {
+                        HStack(spacing: 12) {
+                            ProgressView()
+                            Text("Loading tabs…")
+                                .foregroundStyle(.secondary)
                         }
                     }
-                    .padding(ZjmMetrics.lg)
+                } else {
+                    ForEach(tabs, id: \.tabId) { tab in
+                        let tabPanes = panes.filter { $0.tabPosition == tab.position }
+                        Section {
+                            if tabPanes.isEmpty {
+                                let isActiveTab = tab.position == activeTabPosition
+                                Button {
+                                    ZjmHaptics.light()
+                                    onSelectTab(tab)
+                                    dismiss()
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        activeCheckmark(isActiveTab)
+                                        Text(tabLabel(tab))
+                                            .foregroundStyle(.primary)
+                                        Spacer()
+                                    }
+                                }
+                            } else {
+                                ForEach(tabPanes, id: \.id) { pane in
+                                    paneRow(pane, in: tab, siblingCount: tabPanes.count)
+                                }
+                            }
+                        } header: {
+                            tabSectionHeader(tab)
+                        }
+                    }
                 }
             }
-            .navigationTitle("\(session) · Overview")
+            .listStyle(.insetGrouped)
+            .refreshable {
+                onRefresh()
+            }
+            .navigationTitle(session)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
-                        .foregroundStyle(ZjmTheme.textSecondary)
-                }
-                ToolbarItemGroup(placement: .topBarTrailing) {
+                ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         ZjmHaptics.light()
                         onRefresh()
                     } label: {
                         Image(systemName: "arrow.clockwise")
-                            .foregroundStyle(ZjmTheme.textPrimary)
                     }
+                    .accessibilityLabel("Refresh Layout")
+                }
+                ToolbarItemGroup(placement: .bottomBar) {
                     Button {
                         ZjmHaptics.light()
-                        onLaunchAgent()
+                        onNewTab()
+                        dismiss()
                     } label: {
-                        Image(systemName: "play.circle")
-                            .foregroundStyle(ZjmTheme.accentCrimson)
+                        Label("New Tab", systemImage: "plus")
+                    }
+
+                    Spacer()
+
+                    Text(summaryLabel)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+
+                    Spacer()
+
+                    Button("Done") {
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                }
+            }
+        }
+    }
+
+    private var summaryLabel: String {
+        let t = "\(tabs.count) \(tabs.count == 1 ? "Tab" : "Tabs")"
+        let p = "\(panes.count) \(panes.count == 1 ? "Pane" : "Panes")"
+        return "\(t) · \(p)"
+    }
+
+    private func tabLabel(_ tab: FfiTab) -> String {
+        let name = tab.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? "Tab \(tab.position + 1)" : "\(tab.position + 1): \(name)"
+    }
+
+    private func tabSectionHeader(_ tab: FfiTab) -> some View {
+        HStack(spacing: 6) {
+            Text(tabLabel(tab))
+            if tab.hasBell {
+                Image(systemName: "bell.fill")
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
+            }
+            Spacer()
+            Menu {
+                Button {
+                    ZjmHaptics.light()
+                    onSplitDown(tab)
+                    dismiss()
+                } label: {
+                    Label("Split Down", systemImage: "rectangle.split.1x2")
+                }
+                Button {
+                    ZjmHaptics.light()
+                    onSplitRight(tab)
+                    dismiss()
+                } label: {
+                    Label("Split Right", systemImage: "rectangle.split.2x1")
+                }
+                Button {
+                    ZjmHaptics.light()
+                    onRenameTab(tab)
+                } label: {
+                    Label("Rename Tab", systemImage: "pencil")
+                }
+                if tabs.count > 1 {
+                    Divider()
+                    Button(role: .destructive) {
+                        ZjmHaptics.warning()
+                        onCloseTab(tab)
+                    } label: {
+                        Label("Close Tab", systemImage: "trash")
                     }
                 }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
+            .textCase(nil)
         }
     }
-}
 
-struct LaunchAgentSheet: View {
-    @EnvironmentObject private var app: AppModel
-    @Environment(\.dismiss) private var dismiss
+    private func paneRow(_ pane: FfiPane, in tab: FfiTab, siblingCount: Int) -> some View {
+        let isFocused = tab.position == activeTabPosition
+            && ((activePaneId != nil && pane.id == activePaneId)
+                || (activePaneId == nil && pane.focused))
+        let title = paneTitle(pane)
+        let cmd = pane.command.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cmdShort = cmd.isEmpty ? nil : (cmd as NSString).lastPathComponent
+        let detail = cmdShort.map { "\($0) · \(pane.cols)×\(pane.rows)" } ?? "\(pane.cols)×\(pane.rows)"
 
-    let host: SavedHost
-    let defaultSession: String
-    let mux: FfiMuxKind
-    let onLaunched: () -> Void
+        return Button {
+            ZjmHaptics.light()
+            onSelectPane(pane)
+            dismiss()
+        } label: {
+            HStack(spacing: 10) {
+                activeCheckmark(isFocused)
 
-    @State private var presets: [FfiAgentPreset] = []
-    @State private var loading = true
-    @State private var launching = false
-    @State private var errorText: String?
-    @State private var customName = ""
-    @State private var customCwd = ""
-    @State private var customCmd = "claude"
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.body.weight(isFocused ? .semibold : .regular))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
 
-    private static let quickChips: [(label: String, cmd: String)] = [
-        ("claude", "claude"),
-        ("pi", "pi"),
-        ("zsh", "zsh"),
-        ("htop", "htop"),
-    ]
+                    HStack(spacing: 6) {
+                        Text(detail)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
 
-    var body: some View {
-        NavigationStack {
-            ZStack {
-                ZjmTheme.bgBase.ignoresSafeArea()
-
-                ScrollView {
-                    VStack(alignment: .leading, spacing: ZjmMetrics.lg) {
-                        if let errorText {
-                            ZjmBanner(kind: .danger, title: "Launch Failed", detail: errorText)
-                        }
-
-                        // 1-Tap Quick Launch Chips
-                        VStack(alignment: .leading, spacing: ZjmMetrics.sm) {
-                            ZjmSectionHeader("Quick Spawn", trailing: defaultSession)
-                            HStack(spacing: ZjmMetrics.sm) {
-                                ForEach(Self.quickChips, id: \.cmd) { chip in
-                                    Button {
-                                        ZjmHaptics.light()
-                                        Task { await runQuickCommand(chip.cmd) }
-                                    } label: {
-                                        Text(chip.label)
-                                            .font(ZjmType.pill)
-                                            .foregroundStyle(ZjmTheme.textPrimary)
-                                            .frame(maxWidth: .infinity)
-                                            .padding(.vertical, 10)
-                                    }
-                                    .buttonStyle(ZjmKeycapButtonStyle(cornerRadius: ZjmMetrics.radiusControl))
-                                    .disabled(launching)
-                                }
-                            }
-                        }
-
-                        // Host Presets
-                        VStack(alignment: .leading, spacing: ZjmMetrics.sm) {
-                            ZjmSectionHeader("Host Presets", trailing: "presets.kdl")
-
-                            if loading {
-                                HStack(spacing: ZjmMetrics.md) {
-                                    ProgressView()
-                                        .tint(ZjmTheme.accentCrimson)
-                                    Text("Loading presets…")
-                                        .font(ZjmType.rowSubtitle)
-                                        .foregroundStyle(ZjmTheme.textSecondary)
-                                    Spacer()
-                                }
-                                .zjmCard(padding: ZjmMetrics.md)
-                            } else if presets.isEmpty {
-                                Text("No presets configured in ~/.config/zj-mobile/presets.kdl on \(host.name).")
-                                    .font(ZjmType.rowSubtitle)
-                                    .foregroundStyle(ZjmTheme.textMuted)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .zjmCard(padding: ZjmMetrics.md)
-                            } else {
-                                VStack(spacing: ZjmMetrics.sm) {
-                                    ForEach(presets, id: \.name) { preset in
-                                        Button {
-                                            ZjmHaptics.light()
-                                            Task { await runPreset(preset) }
-                                        } label: {
-                                            HStack(spacing: ZjmMetrics.md) {
-                                                VStack(alignment: .leading, spacing: 3) {
-                                                    Text(preset.name)
-                                                        .font(ZjmType.rowTitle)
-                                                        .foregroundStyle(ZjmTheme.textPrimary)
-                                                    Text(preset.cmd.joined(separator: " "))
-                                                        .font(ZjmType.rowSubtitle)
-                                                        .foregroundStyle(ZjmTheme.accentAmber)
-                                                        .lineLimit(1)
-                                                    if let cwd = preset.cwd {
-                                                        Text(cwd)
-                                                            .font(ZjmType.micro)
-                                                            .foregroundStyle(ZjmTheme.textMuted)
-                                                            .lineLimit(1)
-                                                    }
-                                                }
-                                                Spacer()
-                                                Image(systemName: "play.fill")
-                                                    .font(.system(size: 12, weight: .semibold))
-                                                    .foregroundStyle(ZjmTheme.accentCrimson)
-                                            }
-                                            .zjmCard(padding: ZjmMetrics.md)
-                                        }
-                                        .buttonStyle(ZjmCardButtonStyle())
-                                        .disabled(launching)
-                                    }
-                                }
-                            }
-                        }
-
-                        // Custom Command
-                        VStack(alignment: .leading, spacing: ZjmMetrics.sm) {
-                            ZjmSectionHeader("Custom Command", trailing: defaultSession)
-
-                            VStack(alignment: .leading, spacing: ZjmMetrics.md) {
-                                customField("PANE NAME (OPTIONAL)", placeholder: "agent-1", text: $customName)
-                                Divider().overlay(ZjmTheme.borderSubtle)
-                                customField("WORKING DIRECTORY (OPTIONAL)", placeholder: "~/dev/project", text: $customCwd)
-                                    .textInputAutocapitalization(.never)
-                                    .autocorrectionDisabled()
-                                Divider().overlay(ZjmTheme.borderSubtle)
-                                customField("COMMAND", placeholder: "claude", text: $customCmd)
-                                    .textInputAutocapitalization(.never)
-                                    .autocorrectionDisabled()
-                                    .submitLabel(.go)
-                                    .onSubmit {
-                                        if !customCmd.trimmingCharacters(in: .whitespaces).isEmpty {
-                                            Task { await runCustom() }
-                                        }
-                                    }
-
-                                Button {
-                                    Task { await runCustom() }
-                                } label: {
-                                    HStack(spacing: 8) {
-                                        if launching {
-                                            ProgressView()
-                                                .tint(ZjmTheme.textOnAccent)
-                                                .scaleEffect(0.8)
-                                        }
-                                        Text(launching ? "Launching…" : "Launch Pane")
-                                    }
-                                    .frame(maxWidth: .infinity)
-                                }
-                                .buttonStyle(ZjmPrimaryButtonStyle())
-                                .disabled(launching || customCmd.trimmingCharacters(in: .whitespaces).isEmpty)
-                                .opacity(launching || customCmd.trimmingCharacters(in: .whitespaces).isEmpty ? 0.45 : 1.0)
-                            }
-                            .zjmCard(padding: ZjmMetrics.md)
+                        if pane.agentStatus == .exitedOk {
+                            Text("exited")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        } else if pane.agentStatus == .exitedError {
+                            Text("exited")
+                                .font(.caption2)
+                                .foregroundStyle(.red)
                         }
                     }
-                    .padding(ZjmMetrics.lg)
+                }
+
+                Spacer(minLength: 4)
+            }
+            .contentShape(Rectangle())
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if siblingCount > 1 || tabs.count > 1 {
+                Button(role: .destructive) {
+                    ZjmHaptics.warning()
+                    onClosePane(pane)
+                } label: {
+                    Label("Close", systemImage: "trash")
                 }
             }
-            .navigationTitle("Launch Agent")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }
-                        .foregroundStyle(ZjmTheme.textSecondary)
+        }
+        .contextMenu {
+            Button {
+                ZjmHaptics.light()
+                onRenamePane(pane)
+            } label: {
+                Label("Rename Pane", systemImage: "pencil")
+            }
+            Button {
+                ZjmHaptics.light()
+                onSplitRight(tab)
+                dismiss()
+            } label: {
+                Label("Split Right", systemImage: "rectangle.split.2x1")
+            }
+            Button {
+                ZjmHaptics.light()
+                onSplitDown(tab)
+                dismiss()
+            } label: {
+                Label("Split Down", systemImage: "rectangle.split.1x2")
+            }
+            if siblingCount > 1 || tabs.count > 1 {
+                Divider()
+                Button(role: .destructive) {
+                    ZjmHaptics.warning()
+                    onClosePane(pane)
+                } label: {
+                    Label("Close Pane", systemImage: "trash")
                 }
             }
-            .task {
-                await loadPresets()
-            }
         }
     }
 
-    private func customField(_ label: String, placeholder: String, text: Binding<String>) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label)
-                .font(ZjmType.micro)
-                .tracking(0.8)
-                .foregroundStyle(ZjmTheme.textSecondary)
-            TextField(
-                "",
-                text: text,
-                prompt: Text(placeholder).foregroundStyle(ZjmTheme.textMuted)
-            )
-            .font(ZjmType.rowTitle)
-            .foregroundStyle(ZjmTheme.textPrimary)
-        }
+    private func activeCheckmark(_ active: Bool) -> some View {
+        Image(systemName: "checkmark")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.tint)
+            .opacity(active ? 1 : 0)
+            .frame(width: 14)
     }
 
-    private func loadPresets() async {
-        loading = true
-        errorText = nil
-        defer { loading = false }
-        let (hc, _) = await app.client(for: host, forceResolve: false)
-        do {
-            presets = try await hc.listPresets()
-        } catch {
-            errorText = String(describing: error)
-        }
-    }
-
-    private func runPreset(_ preset: FfiAgentPreset) async {
-        launching = true
-        errorText = nil
-        defer { launching = false }
-        let (hc, _) = await app.client(for: host, forceResolve: false)
-        do {
-            _ = try await hc.launchPreset(preset: preset, sessionOverride: defaultSession, mux: mux)
-            ZjmHaptics.success()
-            onLaunched()
-            dismiss()
-        } catch {
-            ZjmHaptics.warning()
-            errorText = String(describing: error)
-        }
-    }
-
-    private func runQuickCommand(_ cmd: String) async {
-        launching = true
-        errorText = nil
-        defer { launching = false }
-        let (hc, _) = await app.client(for: host, forceResolve: false)
-        do {
-            try await hc.runCommand(
-                session: defaultSession,
-                mux: mux,
-                name: cmd,
-                cwd: nil,
-                command: [cmd]
-            )
-            ZjmHaptics.success()
-            onLaunched()
-            dismiss()
-        } catch {
-            ZjmHaptics.warning()
-            errorText = String(describing: error)
-        }
-    }
-
-    private func runCustom() async {
-        launching = true
-        errorText = nil
-        defer { launching = false }
-        let parts = customCmd.split(separator: " ").map(String.init)
-        guard !parts.isEmpty else { return }
-        let (hc, _) = await app.client(for: host, forceResolve: false)
-        do {
-            try await hc.runCommand(
-                session: defaultSession,
-                mux: mux,
-                name: customName.isEmpty ? nil : customName,
-                cwd: customCwd.isEmpty ? nil : customCwd,
-                command: parts
-            )
-            ZjmHaptics.success()
-            onLaunched()
-            dismiss()
-        } catch {
-            ZjmHaptics.warning()
-            errorText = String(describing: error)
-        }
+    private func paneTitle(_ pane: FfiPane) -> String {
+        let t = pane.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !t.isEmpty { return t }
+        let c = pane.command.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !c.isEmpty { return (c as NSString).lastPathComponent }
+        return mux == .tmux ? "%\(pane.id)" : "pane \(pane.id)"
     }
 }

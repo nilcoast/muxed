@@ -6,10 +6,6 @@ struct ZjMobileApp: App {
     @StateObject private var app = AppModel()
     @AppStorage("zjm.appearance_mode") private var appearanceRaw: String = ZjmAppearanceMode.system.rawValue
 
-    init() {
-        ZjmTheme.configureAppearance()
-    }
-
     private var appearanceMode: ZjmAppearanceMode {
         ZjmAppearanceMode(rawValue: appearanceRaw) ?? .system
     }
@@ -19,7 +15,6 @@ struct ZjMobileApp: App {
             HostListView()
                 .environmentObject(app)
                 .preferredColorScheme(appearanceMode.preferredColorScheme)
-                .tint(ZjmTheme.accentCrimson)
         }
     }
 }
@@ -38,62 +33,84 @@ struct HostListView: View {
     @AppStorage("zjm.appearance_mode") private var appearanceRaw: String = ZjmAppearanceMode.system.rawValue
     @State private var showAddHost = false
     @State private var editingHost: SavedHost?
-    @State private var showDeviceKey = false
+    @State private var showSettings = false
     @State private var selectedHost: SavedHost?
-    @State private var showAbout = false
-    @State private var hostKeyResetToast: String?
-    @State private var toastTask: Task<Void, Never>?
     @State private var deepLinkTarget: DeepLinkTarget?
+    @State private var toastText: String?
+    @State private var toastTask: Task<Void, Never>?
 
     private var appearanceMode: ZjmAppearanceMode {
         ZjmAppearanceMode(rawValue: appearanceRaw) ?? .system
     }
+
     var body: some View {
         NavigationStack {
             ZStack(alignment: .top) {
-                ZjmTheme.bgBase
-                    .ignoresSafeArea()
-
-                List {
-                    if let keyError = app.keyError {
-                        Section {
-                            ZjmBanner(
-                                kind: .danger,
-                                title: "Keychain Error",
-                                detail: keyError
-                            )
-                            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-                            .listRowBackground(Color.clear)
-                            .listRowSeparator(.hidden)
+                if app.hosts.isEmpty && app.keyError == nil {
+                    ContentUnavailableView {
+                        Label("No Hosts", systemImage: "terminal")
+                    } description: {
+                        Text("Nothing in the host table yet. Point at a box on your tailnet or LAN with zellij or tmux running.")
+                    } actions: {
+                        Button("Add Host") {
+                            ZjmHaptics.light()
+                            showAddHost = true
                         }
+                        .buttonStyle(.borderedProminent)
                     }
-
-                    if let last = app.lastWorkspace,
-                       let resumeHost = app.hosts.first(where: { $0.id == last.hostId }) {
-                        Section {
-                            resumeCard(host: resumeHost, workspace: last)
-                                .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
-                                .listRowBackground(Color.clear)
-                                .listRowSeparator(.hidden)
-                        } header: {
-                            ZjmSectionHeader("Resume")
-                                .textCase(nil)
-                                .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16))
+                } else {
+                    List {
+                        if let keyError = app.keyError {
+                            Section {
+                                Label {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Keychain Error")
+                                            .font(.headline)
+                                        Text(keyError)
+                                            .font(.footnote)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                } icon: {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                        .foregroundStyle(.red)
+                                }
+                            }
                         }
-                    }
 
-                    Section {
-                        if app.hosts.isEmpty {
-                            emptyHostsCard
-                                .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-                                .listRowBackground(Color.clear)
-                                .listRowSeparator(.hidden)
-                        } else {
+                        if let last = app.lastWorkspace,
+                           let resumeHost = app.hosts.first(where: { $0.id == last.hostId }) {
+                            Section("Resume") {
+                                NavigationLink {
+                                    SessionWorkspaceView(
+                                        host: resumeHost,
+                                        session: last.session,
+                                        mux: last.muxKind,
+                                        initialTabPosition: last.tabPosition,
+                                        initialPaneId: last.paneId
+                                    )
+                                } label: {
+                                    HStack {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text("\(resumeHost.name) · \(last.session)")
+                                                .font(.body.weight(.medium))
+                                                .lineLimit(1)
+                                            Text(resumeSubtitle(last))
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                        }
+                                        Spacer(minLength: 8)
+                                        Text(last.muxKind == .tmux ? "tm" : "zj")
+                                            .font(.caption.monospaced())
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                        }
+
+                        Section("Hosts") {
                             ForEach(app.hosts) { host in
-                                hostCardRow(host)
-                                    .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
-                                    .listRowBackground(Color.clear)
-                                    .listRowSeparator(.hidden)
+                                hostRow(host)
                                     .swipeActions(edge: .leading, allowsFullSwipe: false) {
                                         Button {
                                             ZjmHaptics.light()
@@ -101,7 +118,7 @@ struct HostListView: View {
                                         } label: {
                                             Label("Edit", systemImage: "pencil")
                                         }
-                                        .tint(ZjmTheme.accentAmber)
+                                        .tint(.orange)
                                     }
                                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                         Button(role: .destructive) {
@@ -110,7 +127,6 @@ struct HostListView: View {
                                         } label: {
                                             Label("Delete", systemImage: "trash")
                                         }
-                                        .tint(ZjmTheme.accentDanger)
                                     }
                                     .contextMenu {
                                         Button {
@@ -143,34 +159,12 @@ struct HostListView: View {
                                     }
                             }
                         }
-                    } header: {
-                        ZjmSectionHeader(
-                            "Hosts",
-                            trailing: app.hosts.isEmpty ? nil : "\(app.hosts.count) configured"
-                        )
-                        .textCase(nil)
-                        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16))
                     }
-
-                    if app.hosts.isEmpty || app.hosts.count == 1 {
-                        Section {
-                            quickDeviceKeyCard
-                                .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 12, trailing: 16))
-                                .listRowBackground(Color.clear)
-                                .listRowSeparator(.hidden)
-                        } header: {
-                            ZjmSectionHeader("SSH Auth")
-                                .textCase(nil)
-                                .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 4, trailing: 16))
-                        }
-                    }
+                    .listStyle(.insetGrouped)
                 }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
-                .background(ZjmTheme.bgBase)
 
-                if let toast = hostKeyResetToast {
-                    ZjmToast(text: toast, icon: "key.fill", accent: ZjmTheme.accentAmber)
+                if let toastText {
+                    ZjmToast(text: toastText, icon: "key.fill", tint: .orange)
                         .padding(.top, 8)
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
@@ -178,54 +172,21 @@ struct HostListView: View {
             .navigationTitle("Muxed")
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
-                ToolbarItemGroup(placement: .topBarLeading) {
+                ToolbarItem(placement: .topBarLeading) {
                     Button {
                         ZjmHaptics.light()
-                        showDeviceKey = true
+                        showSettings = true
                     } label: {
-                        Image(systemName: "key")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(ZjmTheme.textPrimary)
+                        Image(systemName: "gearshape")
                     }
-                    .accessibilityLabel("Device SSH Key")
-
-                    Button {
-                        ZjmHaptics.light()
-                        showAbout = true
-                    } label: {
-                        Image(systemName: "info.circle")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(ZjmTheme.textSecondary)
-                    }
-                    .accessibilityLabel("About & Privacy")
+                    .accessibilityLabel("Settings")
                 }
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Menu {
-                        ForEach(ZjmAppearanceMode.allCases) { mode in
-                            Button {
-                                ZjmHaptics.light()
-                                appearanceRaw = mode.rawValue
-                            } label: {
-                                Label(
-                                    mode.label,
-                                    systemImage: mode == appearanceMode ? "checkmark" : mode.icon
-                                )
-                            }
-                        }
-                    } label: {
-                        Image(systemName: appearanceMode.icon)
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(ZjmTheme.textPrimary)
-                    }
-                    .accessibilityLabel("Appearance: \(appearanceMode.label)")
-
+                ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         ZjmHaptics.light()
                         showAddHost = true
                     } label: {
                         Image(systemName: "plus")
-                            .font(.system(size: 17, weight: .bold))
-                            .foregroundStyle(ZjmTheme.accentCrimson)
                     }
                     .accessibilityLabel("Add Host")
                 }
@@ -236,7 +197,6 @@ struct HostListView: View {
                     app.prewarm(host: newHost)
                 }
                 .preferredColorScheme(appearanceMode.preferredColorScheme)
-                .tint(ZjmTheme.accentCrimson)
             }
             .sheet(item: $editingHost) { host in
                 HostEditorSheet(existing: host) { updated in
@@ -244,17 +204,11 @@ struct HostListView: View {
                     app.prewarm(host: updated)
                 }
                 .preferredColorScheme(appearanceMode.preferredColorScheme)
-                .tint(ZjmTheme.accentCrimson)
             }
-            .sheet(isPresented: $showDeviceKey) {
-                DeviceKeySheet(key: app.deviceKey)
+            .sheet(isPresented: $showSettings) {
+                SettingsSheet()
+                    .environmentObject(app)
                     .preferredColorScheme(appearanceMode.preferredColorScheme)
-                    .tint(ZjmTheme.accentCrimson)
-            }
-            .sheet(isPresented: $showAbout) {
-                AboutAppSheet()
-                    .preferredColorScheme(appearanceMode.preferredColorScheme)
-                    .tint(ZjmTheme.accentCrimson)
             }
             .navigationDestination(item: $selectedHost) { host in
                 HostDetailView(host: host)
@@ -288,47 +242,52 @@ struct HostListView: View {
         }
     }
 
-    private func resumeCard(host: SavedHost, workspace: LastActiveWorkspace) -> some View {
-        Button {
-            ZjmHaptics.light()
-            deepLinkTarget = DeepLinkTarget(
-                host: host,
-                session: workspace.session,
-                mux: workspace.muxKind,
-                tabPosition: workspace.tabPosition,
-                paneId: workspace.paneId
-            )
-        } label: {
-            HStack(spacing: ZjmMetrics.md) {
-                Image(systemName: "arrow.uturn.forward.circle.fill")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(ZjmTheme.accentCrimson)
+    private func hostRow(_ host: SavedHost) -> some View {
+        let outcome = app.resolvedEndpoints[host.id]
+        let kind = outcome?.linkKind
+        let resolvedIP = outcome?.lastResolvedIP
+        let lastOnHost = app.lastWorkspace(for: host)
+        let address = host.port == 22 ? "\(host.user)@\(host.host)" : "\(host.user)@\(host.host):\(host.port)"
 
+        return NavigationLink {
+            HostDetailView(host: host)
+        } label: {
+            HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text("\(host.name) · \(workspace.session)")
-                            .font(ZjmType.rowTitle)
-                            .foregroundStyle(ZjmTheme.textPrimary)
+                    Text(host.name)
+                        .font(.body)
+                        .lineLimit(1)
+
+                    Text(address)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+
+                    if let lastOnHost {
+                        Text("Last: \(lastOnHost.session)\(lastOnHost.tabPosition.map { " · Tab \($0 + 1)" } ?? "")")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
                             .lineLimit(1)
                     }
-                    Text(resumeSubtitle(workspace))
-                        .font(ZjmType.rowSubtitle)
-                        .foregroundStyle(ZjmTheme.textSecondary)
-                        .lineLimit(1)
                 }
 
                 Spacer(minLength: 8)
 
-                MuxBadge(mux: workspace.muxKind)
-
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(ZjmTheme.textMuted)
+                if let kind {
+                    HStack(spacing: 5) {
+                        if resolvedIP != nil {
+                            Circle()
+                                .fill(.green)
+                                .frame(width: 6, height: 6)
+                        }
+                        Text(kind.shortLabel)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
-            .frame(minHeight: ZjmMetrics.minNavTarget)
-            .zjmCard(highlighted: true, padding: ZjmMetrics.md)
+            .padding(.vertical, 2)
         }
-        .buttonStyle(ZjmCardButtonStyle())
     }
 
     private func resumeSubtitle(_ workspace: LastActiveWorkspace) -> String {
@@ -348,123 +307,6 @@ struct HostListView: View {
         return parts.isEmpty ? "Resume last session" : parts.joined(separator: " · ")
     }
 
-    private func hostCardRow(_ host: SavedHost) -> some View {
-        let outcome = app.resolvedEndpoints[host.id]
-        let resolvedIP = outcome?.lastResolvedIP
-        let kind = outcome?.linkKind
-        let lastOnHost = app.lastWorkspace(for: host)
-
-        return Button {
-            ZjmHaptics.light()
-            selectedHost = host
-        } label: {
-            HStack(spacing: ZjmMetrics.md) {
-                Circle()
-                    .fill(resolvedIP != nil ? ZjmTheme.accentOlive : ZjmTheme.textMuted.opacity(0.6))
-                    .frame(width: 8, height: 8)
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(host.name)
-                        .font(ZjmType.rowTitle)
-                        .foregroundStyle(ZjmTheme.textPrimary)
-                        .lineLimit(1)
-
-                    Text("\(host.user)@\(host.host):\(host.port)")
-                        .font(ZjmType.rowSubtitle)
-                        .foregroundStyle(ZjmTheme.textSecondary)
-                        .lineLimit(1)
-
-                    if let lastOnHost {
-                        Text("Last: \(lastOnHost.session)\(lastOnHost.tabPosition.map { " · Tab \($0 + 1)" } ?? "")")
-                            .font(ZjmType.micro)
-                            .foregroundStyle(ZjmTheme.accentAmber)
-                            .lineLimit(1)
-                    } else if let resolvedIP {
-                        Text(resolvedIP)
-                            .font(ZjmType.micro)
-                            .foregroundStyle(ZjmTheme.textMuted)
-                            .lineLimit(1)
-                    }
-                }
-
-                Spacer(minLength: 8)
-
-                if let kind {
-                    ZjmBadge(text: kind.shortBadgeLabel, color: kind.badgeColor)
-                }
-
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(ZjmTheme.textMuted)
-            }
-            .frame(minHeight: ZjmMetrics.minNavTarget)
-            .zjmCard(highlighted: false, padding: ZjmMetrics.md)
-        }
-        .buttonStyle(ZjmCardButtonStyle())
-    }
-
-    private var emptyHostsCard: some View {
-        VStack(alignment: .leading, spacing: ZjmMetrics.md) {
-            HStack(spacing: ZjmMetrics.sm) {
-                Image(systemName: "terminal.fill")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(ZjmTheme.accentCrimson)
-                Text("No hosts configured")
-                    .font(ZjmType.rowTitle)
-                    .foregroundStyle(ZjmTheme.textPrimary)
-            }
-
-            Text("Add a Linux/macOS host over Tailscale or LAN to attach to Zellij and Tmux sessions.")
-                .font(ZjmType.rowSubtitle)
-                .foregroundStyle(ZjmTheme.textSecondary)
-
-            Button {
-                ZjmHaptics.light()
-                showAddHost = true
-            } label: {
-                Label("Add Host", systemImage: "plus")
-            }
-            .buttonStyle(ZjmPrimaryButtonStyle())
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .zjmCard(padding: ZjmMetrics.lg)
-    }
-
-    private var quickDeviceKeyCard: some View {
-        Button {
-            ZjmHaptics.light()
-            showDeviceKey = true
-        } label: {
-            HStack(spacing: ZjmMetrics.md) {
-                Image(systemName: "key.fill")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(ZjmTheme.accentAmber)
-                    .frame(width: 30, height: 30)
-                    .background(ZjmTheme.surfaceRaised)
-                    .clipShape(RoundedRectangle(cornerRadius: ZjmMetrics.radiusControl, style: .continuous))
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Device Ed25519 SSH Key")
-                        .font(ZjmType.rowTitle)
-                        .foregroundStyle(ZjmTheme.textPrimary)
-                    Text(app.deviceKey?.fingerprintSha256 ?? "Tap to view authorized_keys snippet")
-                        .font(ZjmType.micro)
-                        .foregroundStyle(ZjmTheme.textMuted)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-
-                Spacer(minLength: 6)
-
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(ZjmTheme.textMuted)
-            }
-            .zjmCard(padding: ZjmMetrics.md)
-        }
-        .buttonStyle(ZjmCardButtonStyle())
-    }
-
     private func deleteHost(_ host: SavedHost) {
         if let idx = app.hosts.firstIndex(where: { $0.id == host.id }) {
             app.deleteHosts(at: IndexSet(integer: idx))
@@ -473,7 +315,7 @@ struct HostListView: View {
 
     private func showToast(_ text: String) {
         withAnimation(.easeOut(duration: 0.16)) {
-            hostKeyResetToast = text
+            toastText = text
         }
         toastTask?.cancel()
         toastTask = Task {
@@ -481,7 +323,7 @@ struct HostListView: View {
             if !Task.isCancelled {
                 await MainActor.run {
                     withAnimation(.easeOut(duration: 0.16)) {
-                        hostKeyResetToast = nil
+                        toastText = nil
                     }
                 }
             }
@@ -502,6 +344,7 @@ struct HostListView: View {
         )
     }
 }
+
 struct HostEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
     let existing: SavedHost?
@@ -555,160 +398,93 @@ struct HostEditorSheet: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                ZjmTheme.bgBase.ignoresSafeArea()
+            Form {
+                Section {
+                    TextField("Label (optional)", text: $name)
+                        .submitLabel(.next)
+                        .focused($focusedField, equals: .label)
+                        .onSubmit { focusedField = .address }
 
-                ScrollView {
-                    VStack(alignment: .leading, spacing: ZjmMetrics.lg) {
-                        VStack(alignment: .leading, spacing: ZjmMetrics.md) {
-                            ZjmSectionHeader("Connection Target")
+                    TextField("Address (host or IP)", text: $host)
+                        .font(.body.monospaced())
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.next)
+                        .focused($focusedField, equals: .address)
+                        .onSubmit { focusedField = .user }
 
-                            VStack(spacing: ZjmMetrics.md) {
-                                labeledField("LABEL", placeholder: "my-workstation", text: $name, field: .label)
-                                    .submitLabel(.next)
-                                    .onSubmit { focusedField = .address }
+                    TextField("User", text: $user)
+                        .font(.body.monospaced())
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.next)
+                        .focused($focusedField, equals: .user)
+                        .onSubmit { focusedField = .port }
 
-                                Divider().overlay(ZjmTheme.borderSubtle)
+                    TextField("Port", text: $port)
+                        .font(.body.monospaced())
+                        .keyboardType(.numberPad)
+                        .focused($focusedField, equals: .port)
+                } header: {
+                    Text("Connection")
+                } footer: {
+                    Text("Bare hostnames race Tailscale MagicDNS and .local mDNS.")
+                }
 
-                                labeledField("ADDRESS", placeholder: "devbox.local or 100.x.y.z", text: $host, field: .address)
-                                    .textInputAutocapitalization(.never)
-                                    .autocorrectionDisabled()
-                                    .submitLabel(.next)
-                                    .onSubmit { focusedField = .user }
-
-                                Divider().overlay(ZjmTheme.borderSubtle)
-
-                                HStack(spacing: ZjmMetrics.md) {
-                                    labeledField("USER", placeholder: "username", text: $user, field: .user)
-                                        .textInputAutocapitalization(.never)
-                                        .autocorrectionDisabled()
-                                        .submitLabel(.next)
-                                        .onSubmit { focusedField = .port }
-
-                                    labeledField("PORT", placeholder: "22", text: $port, field: .port)
-                                        .keyboardType(.numberPad)
-                                        .frame(width: 90)
-                                        .submitLabel(.done)
-                                }
-                            }
-                            .zjmCard(padding: ZjmMetrics.md)
+                Section {
+                    Picker("Method", selection: $authMode) {
+                        ForEach(HostAuthMode.allCases) { mode in
+                            Text(mode.label).tag(mode)
                         }
-
-                        // Authentication selector
-                        VStack(alignment: .leading, spacing: ZjmMetrics.sm) {
-                            ZjmSectionHeader("Authentication")
-
-                            VStack(alignment: .leading, spacing: ZjmMetrics.md) {
-                                Picker("Auth Mode", selection: $authMode) {
-                                    ForEach(HostAuthMode.allCases) { mode in
-                                        Text(mode.label).tag(mode)
-                                    }
-                                }
-                                .pickerStyle(.segmented)
-
-                                switch authMode {
-                                case .deviceKey:
-                                    Text("Uses this device's Keychain Ed25519 keypair. Tap the key icon on the Hosts screen to copy the one-liner for ~/.ssh/authorized_keys.")
-                                        .font(ZjmType.rowSubtitle)
-                                        .foregroundStyle(ZjmTheme.textSecondary)
-
-                                case .importedKey:
-                                    VStack(alignment: .leading, spacing: ZjmMetrics.sm) {
-                                        HStack {
-                                            Text("PRIVATE KEY (OPENSSH / PEM)")
-                                                .font(ZjmType.micro)
-                                                .tracking(0.8)
-                                                .foregroundStyle(ZjmTheme.textSecondary)
-                                            Spacer()
-                                            Button {
-                                                if let clip = UIPasteboard.general.string {
-                                                    ZjmHaptics.light()
-                                                    customKeyPem = clip
-                                                    validateImportedKey()
-                                                }
-                                            } label: {
-                                                Label("Paste", systemImage: "doc.on.clipboard")
-                                                    .font(ZjmType.micro)
-                                                    .foregroundStyle(ZjmTheme.accentCrimson)
-                                            }
-                                            .buttonStyle(.plain)
-                                        }
-
-                                        TextEditor(text: $customKeyPem)
-                                            .font(.system(size: 11, weight: .regular, design: .monospaced))
-                                            .foregroundStyle(ZjmTheme.textPrimary)
-                                            .scrollContentBackground(.hidden)
-                                            .frame(minHeight: 96, maxHeight: 140)
-                                            .padding(8)
-                                            .background(ZjmTheme.bgTerminal)
-                                            .overlay(
-                                                RoundedRectangle(cornerRadius: ZjmMetrics.radiusControl, style: .continuous)
-                                                    .stroke(ZjmTheme.borderSubtle, lineWidth: 1)
-                                            )
-                                            .clipShape(RoundedRectangle(cornerRadius: ZjmMetrics.radiusControl, style: .continuous))
-                                            .autocorrectionDisabled()
-                                            .textInputAutocapitalization(.never)
-                                            .focused($focusedField, equals: .keyPem)
-
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            Text("PASSPHRASE (OPTIONAL)")
-                                                .font(ZjmType.micro)
-                                                .tracking(0.8)
-                                                .foregroundStyle(ZjmTheme.textSecondary)
-                                            SecureField(
-                                                "",
-                                                text: $keyPassphrase,
-                                                prompt: Text("Leave blank if unencrypted").foregroundStyle(ZjmTheme.textMuted)
-                                            )
-                                            .font(ZjmType.rowTitle)
-                                            .foregroundStyle(ZjmTheme.textPrimary)
-                                            .focused($focusedField, equals: .keyPassphrase)
-                                        }
-
-                                        if let msg = keyValidationMsg {
-                                            Text(msg)
-                                                .font(ZjmType.micro)
-                                                .foregroundStyle(keyValidationOk ? ZjmTheme.accentOlive : ZjmTheme.accentDanger)
-                                        }
-                                    }
-
-                                case .password:
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text("SSH PASSWORD (STORED IN KEYCHAIN)")
-                                            .font(ZjmType.micro)
-                                            .tracking(0.8)
-                                            .foregroundStyle(ZjmTheme.textSecondary)
-                                        SecureField(
-                                            "",
-                                            text: $password,
-                                            prompt: Text("Password or keyboard-interactive").foregroundStyle(ZjmTheme.textMuted)
-                                        )
-                                        .font(ZjmType.rowTitle)
-                                        .foregroundStyle(ZjmTheme.textPrimary)
-                                        .focused($focusedField, equals: .password)
-                                    }
-                                }
-                            }
-                            .zjmCard(padding: ZjmMetrics.md)
-                        }
-
-                        ZjmBanner(
-                            kind: .info,
-                            title: "Tailscale MagicDNS & LAN",
-                            detail: "With Tailscale active on iPhone, a bare hostname races MagicDNS off-LAN and .local mDNS on LAN automatically."
-                        )
-
-                        Button {
-                            saveIfValid()
-                        } label: {
-                            Text(existing == nil ? "Save Host" : "Update Host")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(ZjmPrimaryButtonStyle())
-                        .disabled(!canSave)
-                        .opacity(canSave ? 1.0 : 0.45)
                     }
-                    .padding(ZjmMetrics.lg)
+                    .pickerStyle(.segmented)
+
+                    switch authMode {
+                    case .deviceKey:
+                        EmptyView()
+
+                    case .importedKey:
+                        Button {
+                            if let clip = UIPasteboard.general.string {
+                                ZjmHaptics.light()
+                                customKeyPem = clip
+                                validateImportedKey()
+                            }
+                        } label: {
+                            Label("Paste Private Key", systemImage: "doc.on.clipboard")
+                        }
+
+                        TextEditor(text: $customKeyPem)
+                            .font(.caption.monospaced())
+                            .frame(minHeight: 96, maxHeight: 150)
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                            .focused($focusedField, equals: .keyPem)
+
+                        SecureField("Passphrase (optional)", text: $keyPassphrase)
+                            .focused($focusedField, equals: .keyPassphrase)
+
+                        if let msg = keyValidationMsg {
+                            Text(msg)
+                                .font(.caption)
+                                .foregroundStyle(keyValidationOk ? .green : .red)
+                        }
+
+                    case .password:
+                        SecureField("SSH Password", text: $password)
+                            .focused($focusedField, equals: .password)
+                    }
+                } header: {
+                    Text("Authentication")
+                } footer: {
+                    switch authMode {
+                    case .deviceKey:
+                        Text("Uses the device Ed25519 key (Settings > Device SSH Key).")
+                    case .importedKey:
+                        Text("Stored in Keychain.")
+                    case .password:
+                        Text("Stored in Keychain. Password or keyboard-interactive.")
+                    }
                 }
             }
             .navigationTitle(existing == nil ? "Add Host" : "Edit Host")
@@ -716,39 +492,15 @@ struct HostEditorSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
-                        .foregroundStyle(ZjmTheme.textSecondary)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { saveIfValid() }
-                        .foregroundStyle(canSave ? ZjmTheme.accentCrimson : ZjmTheme.textMuted)
                         .disabled(!canSave)
                 }
             }
             .onAppear {
                 focusedField = existing == nil ? .label : .address
             }
-        }
-    }
-
-    private func labeledField(
-        _ label: String,
-        placeholder: String,
-        text: Binding<String>,
-        field: Field
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label)
-                .font(ZjmType.micro)
-                .tracking(0.8)
-                .foregroundStyle(ZjmTheme.textSecondary)
-            TextField(
-                "",
-                text: text,
-                prompt: Text(placeholder).foregroundStyle(ZjmTheme.textMuted)
-            )
-            .font(ZjmType.rowTitle)
-            .foregroundStyle(ZjmTheme.textPrimary)
-            .focused($focusedField, equals: field)
         }
     }
 
@@ -810,86 +562,78 @@ struct HostEditorSheet: View {
     }
 }
 
-private struct AboutAppSheet: View {
+private struct SettingsSheet: View {
+    @EnvironmentObject private var app: AppModel
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("zjm.experimental.nested_sessions") private var nestedSessionsEnabled: Bool = false
+    @AppStorage("zjm.appearance_mode") private var appearanceRaw: String = ZjmAppearanceMode.system.rawValue
+    @AppStorage("zjm.terminal.font_size") private var fontSize: Double = 13.0
+    @AppStorage("zjm.input.autocorrect") private var autocorrectEnabled: Bool = true
 
     private var versionString: String {
         let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0"
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
-        return "v\(ver) (\(build))"
+        return "\(ver) (\(build))"
     }
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                ZjmTheme.bgBase.ignoresSafeArea()
-                ScrollView {
-                    VStack(alignment: .leading, spacing: ZjmMetrics.lg) {
-                        VStack(alignment: .leading, spacing: ZjmMetrics.sm) {
-                            Text("Muxed")
-                                .font(ZjmType.screenTitle)
-                                .foregroundStyle(ZjmTheme.textPrimary)
-                            Text("Native Zellij & Tmux SSH Terminal · \(versionString)")
-                                .font(ZjmType.rowSubtitle)
-                                .foregroundStyle(ZjmTheme.textSecondary)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .zjmCard(padding: ZjmMetrics.lg)
-
-                        VStack(alignment: .leading, spacing: ZjmMetrics.sm) {
-                            ZjmSectionHeader("Privacy & Security")
-                            VStack(alignment: .leading, spacing: ZjmMetrics.sm) {
-                                Text("• Zero telemetry, analytics, cloud accounts, or third-party servers.")
-                                Text("• SSH connections go directly from your device to your host over LAN, Tailscale, or SSH.")
-                                Text("• Private keys, passwords, and TOFU host fingerprints stay exclusively in your iOS Keychain.")
-                            }
-                            .font(ZjmType.rowSubtitle)
-                            .foregroundStyle(ZjmTheme.textSecondary)
-                            .zjmCard(padding: ZjmMetrics.md)
-                        }
-
-                        VStack(alignment: .leading, spacing: ZjmMetrics.sm) {
-                            ZjmSectionHeader("Open Source")
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text("Powered by libghostty-vt, russh, UniFFI, Metal, and Symbols Nerd Font Mono (MIT).")
-                                    .font(ZjmType.rowSubtitle)
-                                    .foregroundStyle(ZjmTheme.textSecondary)
-                            }
-                            .zjmCard(padding: ZjmMetrics.md)
-                        }
-
-                        VStack(alignment: .leading, spacing: ZjmMetrics.sm) {
-                            ZjmSectionHeader("Experimental")
-                            VStack(alignment: .leading, spacing: ZjmMetrics.sm) {
-                                Toggle(isOn: $nestedSessionsEnabled) {
-                                    Text("Nested Zellij Controls")
-                                        .font(ZjmType.rowTitle)
-                                        .foregroundStyle(ZjmTheme.textPrimary)
-                                }
-                                Text("Shows Enter/Exit/Fullscreen menu items for Zellij 0.45+ nested sessions. Not used by Tmux.")
-                                    .font(ZjmType.micro)
-                                    .foregroundStyle(ZjmTheme.textSecondary)
-                            }
-                            .zjmCard(padding: ZjmMetrics.md)
+            Form {
+                Section("Appearance") {
+                    Picker("Theme", selection: $appearanceRaw) {
+                        ForEach(ZjmAppearanceMode.allCases) { mode in
+                            Text(mode.label).tag(mode.rawValue)
                         }
                     }
-                    .padding(ZjmMetrics.lg)
+                    .pickerStyle(.segmented)
+                }
+
+                Section {
+                    Stepper(value: $fontSize, in: 8.0...22.0, step: 0.5) {
+                        LabeledContent("Font Size") {
+                            Text(String(format: "%.1f pt", fontSize))
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
+                    Toggle("Autocorrect & Swipe Typing", isOn: $autocorrectEnabled)
+                } header: {
+                    Text("Terminal")
+                } footer: {
+                    Text("Pinch inside any session to resize terminal text live.")
+                }
+
+                Section("SSH") {
+                    NavigationLink {
+                        DeviceKeyView(key: app.deviceKey)
+                    } label: {
+                        LabeledContent("Device SSH Key") {
+                            Text(app.deviceKey != nil ? "Ed25519" : "Unavailable")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
+                Section {
+                    LabeledContent("Version", value: versionString)
+                } header: {
+                    Text("About")
+                } footer: {
+                    Text("Talks SSH straight to your box. No daemon, no relay, no account, no telemetry. Keys and host fingerprints stay in Keychain. Built on libghostty-vt, russh, and Metal.")
                 }
             }
-            .navigationTitle("About")
+            .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
-                        .foregroundStyle(ZjmTheme.accentCrimson)
                 }
             }
         }
     }
 }
-struct DeviceKeySheet: View {
-    @Environment(\.dismiss) private var dismiss
+
+struct DeviceKeyView: View {
     let key: KeychainStore.DeviceKey?
 
     @State private var copiedKey = false
@@ -901,126 +645,74 @@ struct DeviceKeySheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ZStack {
-                ZjmTheme.bgBase.ignoresSafeArea()
+        Form {
+            if let key {
+                Section("Public Key (Ed25519)") {
+                    Text(key.publicKeyOpenSSH)
+                        .font(.caption.monospaced())
+                        .textSelection(.enabled)
 
-                ScrollView {
-                    VStack(alignment: .leading, spacing: ZjmMetrics.lg) {
-                        if let key {
-                            VStack(alignment: .leading, spacing: ZjmMetrics.sm) {
-                                ZjmSectionHeader("Authorized Keys Public Key", trailing: "ED25519")
-                                VStack(alignment: .leading, spacing: ZjmMetrics.md) {
-                                    Text(key.publicKeyOpenSSH)
-                                        .font(ZjmType.rowSubtitle)
-                                        .foregroundStyle(ZjmTheme.textPrimary)
-                                        .textSelection(.enabled)
-                                        .padding(10)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .background(ZjmTheme.bgTerminal)
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: ZjmMetrics.radiusControl, style: .continuous)
-                                                .stroke(ZjmTheme.borderSubtle, lineWidth: 1)
-                                        )
-                                        .clipShape(RoundedRectangle(cornerRadius: ZjmMetrics.radiusControl, style: .continuous))
-
-                                    Button {
-                                        UIPasteboard.general.string = key.publicKeyOpenSSH
-                                        ZjmHaptics.success()
-                                        withAnimation(.easeOut(duration: 0.15)) {
-                                            copiedKey = true
-                                        }
-                                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
-                                            withAnimation(.easeOut(duration: 0.15)) {
-                                                copiedKey = false
-                                            }
-                                        }
-                                    } label: {
-                                        HStack(spacing: 6) {
-                                            Image(systemName: copiedKey ? "checkmark" : "doc.on.doc")
-                                            Text(copiedKey ? "COPIED" : "COPY PUBLIC KEY")
-                                        }
-                                        .frame(maxWidth: .infinity)
-                                    }
-                                    .buttonStyle(ZjmPrimaryButtonStyle(fill: copiedKey ? ZjmTheme.accentOlive : ZjmTheme.accentCrimson))
-                                }
-                                .zjmCard(padding: ZjmMetrics.md)
-                            }
-
-                            VStack(alignment: .leading, spacing: ZjmMetrics.sm) {
-                                ZjmSectionHeader("SHA-256 Fingerprint")
-                                Text(key.fingerprintSha256)
-                                    .font(ZjmType.rowSubtitle)
-                                    .foregroundStyle(ZjmTheme.accentAmber)
-                                    .textSelection(.enabled)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .zjmCard(padding: ZjmMetrics.md)
-                            }
-
-                            VStack(alignment: .leading, spacing: ZjmMetrics.sm) {
-                                ZjmSectionHeader("One-Liner Install Command")
-                                let cmd = installCommand(for: key.publicKeyOpenSSH)
-                                VStack(alignment: .leading, spacing: ZjmMetrics.md) {
-                                    Text(cmd)
-                                        .font(ZjmType.previewCode)
-                                        .foregroundStyle(ZjmTheme.textSecondary)
-                                        .textSelection(.enabled)
-                                        .padding(10)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .background(ZjmTheme.bgTerminal)
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: ZjmMetrics.radiusControl, style: .continuous)
-                                                .stroke(ZjmTheme.borderSubtle, lineWidth: 1)
-                                        )
-                                        .clipShape(RoundedRectangle(cornerRadius: ZjmMetrics.radiusControl, style: .continuous))
-
-                                    Button {
-                                        UIPasteboard.general.string = cmd
-                                        ZjmHaptics.success()
-                                        withAnimation(.easeOut(duration: 0.15)) {
-                                            copiedCmd = true
-                                        }
-                                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
-                                            withAnimation(.easeOut(duration: 0.15)) {
-                                                copiedCmd = false
-                                            }
-                                        }
-                                    } label: {
-                                        HStack(spacing: 6) {
-                                            Image(systemName: copiedCmd ? "checkmark" : "terminal")
-                                            Text(copiedCmd ? "COPIED ONE-LINER" : "COPY AUTHORIZED_KEYS COMMAND")
-                                        }
-                                        .font(ZjmType.pill)
-                                        .foregroundStyle(copiedCmd ? ZjmTheme.textOnAccent : ZjmTheme.textPrimary)
-                                        .frame(maxWidth: .infinity)
-                                        .padding(.vertical, 9)
-                                    }
-                                    .buttonStyle(ZjmKeycapButtonStyle(
-                                        activeFill: copiedCmd ? ZjmTheme.accentOlive : nil,
-                                        cornerRadius: ZjmMetrics.radiusControl
-                                    ))
-                                }
-                                .zjmCard(padding: ZjmMetrics.md)
-                            }
-                        } else {
-                            ZjmBanner(
-                                kind: .warning,
-                                title: "No Device Key",
-                                detail: "No device Ed25519 key was generated yet. Check Keychain permissions and relaunch."
-                            )
+                    Button {
+                        UIPasteboard.general.string = key.publicKeyOpenSSH
+                        ZjmHaptics.success()
+                        copiedKey = true
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
+                            copiedKey = false
                         }
+                    } label: {
+                        Label(
+                            copiedKey ? "Copied Public Key" : "Copy Public Key",
+                            systemImage: copiedKey ? "checkmark" : "doc.on.doc"
+                        )
                     }
-                    .padding(ZjmMetrics.lg)
                 }
-            }
-            .navigationTitle("Device SSH Key")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                        .foregroundStyle(ZjmTheme.accentCrimson)
+
+                Section("SHA-256 Fingerprint") {
+                    Text(key.fingerprintSha256)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+
+                Section("Install Command") {
+                    let cmd = installCommand(for: key.publicKeyOpenSSH)
+                    Text(cmd)
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+
+                    Button {
+                        UIPasteboard.general.string = cmd
+                        ZjmHaptics.success()
+                        copiedCmd = true
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
+                            copiedCmd = false
+                        }
+                    } label: {
+                        Label(
+                            copiedCmd ? "Copied Command" : "Copy authorized_keys Command",
+                            systemImage: copiedCmd ? "checkmark" : "terminal"
+                        )
+                    }
+                }
+            } else {
+                Section {
+                    Label {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("No Device Key")
+                                .font(.headline)
+                            Text("Check Keychain permissions and relaunch.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                    }
                 }
             }
         }
+        .navigationTitle("Device SSH Key")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

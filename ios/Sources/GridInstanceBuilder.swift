@@ -44,15 +44,15 @@ struct GridThemePalette {
     let cursorRgba: UInt32
 
     static let dark = GridThemePalette(
-        defaultBgRgba: 0x1411_12FF,
-        defaultFgRgba: 0xF8F2_EEFF,
-        cursorRgba: 0xF0B3_5BD9 // alpha 0.85
+        defaultBgRgba: 0x0000_00FF,
+        defaultFgRgba: 0xF2F2_F7FF,
+        cursorRgba: 0x0A84_FFD9
     )
 
     static let light = GridThemePalette(
-        defaultBgRgba: 0xFCF9_F6FF,
-        defaultFgRgba: 0x1B15_16FF,
-        cursorRgba: 0xB52B_29C7 // alpha 0.78
+        defaultBgRgba: 0xFFFF_FFFF,
+        defaultFgRgba: 0x1C1C_1EFF,
+        cursorRgba: 0x007A_FFC7
     )
 
     static func forAppearance(isDark: Bool) -> GridThemePalette {
