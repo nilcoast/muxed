@@ -2,6 +2,8 @@
 
 iOS SSH client for existing zellij and tmux sessions. No host server or daemon— it connects over SSH to the session socket (`direct-streamlocal` for zellij, `tmux -C` for tmux) and renders with `libghostty-vt` over Metal.
 
+[Demo & docs](https://muxed.nilcoast.com/) / [Join TestFlight beta](https://testflight.apple.com/join/GX2PcHfu) / [Writeup](https://nilcoast.com/blog/muxed/)
+
 Works with whatever runs inside the pane (shell, editor, TUI, coding agent).
 
 - **Zellij**: SSH `direct-streamlocal` (or `socat`/`nc` fallback) straight into the session Unix socket via protobuf IPC
@@ -20,7 +22,7 @@ Works with whatever runs inside the pane (shell, editor, TUI, coding agent).
 - `proto/`: vendored upstream Zellij protobuf definitions
 - `tools/`: iOS XCFramework build, Swift input tests, Docker E2E QA harness, TestFlight scripts
 
-More notes: [arch.md](arch.md), [plan.md](plan.md).
+More notes: [arch.md](arch.md).
 
 ## Building & testing
 
