@@ -3,66 +3,67 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Privacy — Muxed</title>
+  <title>MUXED-PRIVACY(1)</title>
   <meta name="description" content="Privacy policy for Muxed iOS SSH client.">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header>
-    <div class="bar">
-      <span class="man-id">MUXED(1) / PRIVACY</span>
-      <nav aria-label="Primary">
-        <a href="./">home</a>
-        <a href="https://github.com/nilcoast/muxed">github</a>
-      </nav>
-    </div>
-    <h1>Privacy</h1>
-    <p class="lede">
-      Muxed collects no data. There is no account, no cloud relay, no analytics,
-      and no crash-reporting SDK.
-    </p>
+    <span>MUXED-PRIVACY(1)</span>
+    <nav aria-label="Primary">
+      <a href="./">muxed(1)</a>
+      <a href="https://github.com/nilcoast/muxed">github</a>
+    </nav>
   </header>
 
   <main>
     <section>
-      <h2>What stays on your device</h2>
+      <h1>NAME</h1>
+      <p>privacy — data handling in Muxed</p>
+    </section>
+
+    <section>
+      <h2>SUMMARY</h2>
+      <p>
+        Muxed collects no data. No account, no relay server, no analytics, no
+        crash-reporting SDK.
+      </p>
+    </section>
+
+    <section>
+      <h2>LOCAL STORAGE</h2>
       <ul>
-        <li>Saved host entries and last-visited session/tab/pane locations are stored locally in iOS <code>UserDefaults</code>.</li>
-        <li>Generated Ed25519 device keys, imported SSH keys, SSH passwords, and TOFU host key fingerprints are stored exclusively in the iOS Keychain.</li>
+        <li>Host entries and last-visited session/tab/pane state live in iOS <code>UserDefaults</code>.</li>
+        <li>Device Ed25519 keys, imported SSH keys, SSH passwords, and TOFU host key fingerprints live in the iOS Keychain.</li>
       </ul>
     </section>
 
     <section>
-      <h2>Network connections</h2>
+      <h2>NETWORK</h2>
       <p>
-        Muxed connects directly from your device to the SSH hosts you configure
-        (over LAN, Tailscale, or the internet). No traffic passes through
-        nilcoast servers or any third party.
+        Connections go directly from the device to the SSH hosts you configure.
+        No traffic passes through nilcoast servers or third parties.
       </p>
     </section>
 
     <section>
-      <h2>Camera &amp; Photos</h2>
+      <h2>CAMERA &amp; PHOTOS</h2>
       <p>
-        Camera and Photo Library permissions are only requested if you choose to
-        attach a photo in a terminal session. Selected images are uploaded
-        directly to your configured SSH host over SFTP/SSH and are not sent
-        anywhere else.
+        Camera and Photo Library access is requested only when you explicitly
+        attach an image. Images are uploaded straight to your SSH host over
+        SSH/SFTP.
       </p>
     </section>
 
     <section>
-      <h2>Contact</h2>
-      <p>
-        Questions or security reports:
-        <a href="mailto:erik@nilcoast.com">erik@nilcoast.com</a>.
-      </p>
+      <h2>CONTACT</h2>
+      <p><a href="mailto:erik@nilcoast.com">erik@nilcoast.com</a></p>
     </section>
   </main>
 
   <footer>
     <span><a href="./">muxed.nilcoast.com</a></span>
-    <span><a href="https://github.com/nilcoast/muxed">github.com/nilcoast/muxed</a></span>
+    <span>MUXED-PRIVACY(1)</span>
   </footer>
 </body>
 </html>
