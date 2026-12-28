@@ -3,7 +3,7 @@
 ## Goals & Principles
 
 - **Agnostic to agent, shell, LLM, or terminal UI**: Muxed is a fast, reliable mobile terminal multiplexer client (Zellij / Tmux over SSH), not an opinionated agent launcher or wrapper. No `presets.kdl` launchers, no LLM-specific UI chrome.
-- **Distribution**: Paid App Store binary (covers $99/yr Apple Developer Program fee); full MIT source available to build/sideload. iPhone-only (`TARGETED_DEVICE_FAMILY=1`) for v1.0; iPad and Android next.
+- **Distribution**: $4.99 one-time App Store binary (covers $99/yr Apple Developer Program fee) + public TestFlight link + MIT source to build/sideload. iPhone-only (`TARGETED_DEVICE_FAMILY=1`) for v1.0; iPad and Android next.
 - **Spend innovation tokens only on the engine and mobile input**: `libghostty-vt` + Metal rendering, native Zellij/Tmux control over SSH without a host daemon, synchronized `UITextInput` (swipe/autocorrect/dictation), `$EDITOR` stdin scratchpad, and effortless image upload.
 - **Stock iOS everywhere else**: Follow iOS HIG -- `List(.insetGrouped)`, `Form`, `ContentUnavailableView`, SF Pro with Dynamic Type, system colors/materials, and native navigation/sheet chrome. Reserve `.monospaced()` for technical literals (addresses, commands, keys, dimensions, terminal grid).
 - **Vertical tabs over horizontal pill strips**: Reclaim portrait height by removing the 34pt horizontal tab bar; manage the 2-level Tab/Pane tree in a native vertical `.sheet` plus bar-swipe for quick tab stepping.
