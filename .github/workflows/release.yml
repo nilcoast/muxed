@@ -144,6 +144,8 @@ jobs:
 
       - uses: actions/checkout@v4
         if: steps.secrets.outputs.configured == 'true'
+        with:
+          fetch-depth: 0
 
       - name: Install protobuf & xcodegen
         if: steps.secrets.outputs.configured == 'true'
@@ -193,13 +195,27 @@ jobs:
           CERT_PATH="$RUNNER_TEMP/dist.p12"
           printf '%s' "$APPLE_DIST_CERT_P12_B64" | base64 --decode > "$CERT_PATH"
           security import "$CERT_PATH" -P "$APPLE_DIST_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KC_PATH"
-          security list-keychain -d user -s "$KC_PATH"
+          if ! security find-identity -v -p codesigning "$KC_PATH" | grep -q "Apple Distribution"; then
+            WWDR_PATH="$RUNNER_TEMP/AppleWWDRCAG3.cer"
+            curl -fsSL "https://www.apple.com/certificateauthority/AppleWWDRCAG3.cer" -o "$WWDR_PATH"
+            security import "$WWDR_PATH" -k "$KC_PATH" -A
+          fi
+          security list-keychain -d user -s "$KC_PATH" login.keychain-db
+          security default-keychain -d user -s "$KC_PATH"
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KC_PASS" "$KC_PATH"
+          security find-identity -v -p codesigning "$KC_PATH" | grep -q "Apple Distribution"
 
-          PROFILE_DIR="$HOME/Library/MobileDevice/Provisioning Profiles"
-          mkdir -p "$PROFILE_DIR"
-          PROFILE_PATH="$PROFILE_DIR/muxed-ci.mobileprovision"
-          printf '%s' "$APPLE_PROVISIONING_PROFILE_B64" | base64 --decode > "$PROFILE_PATH"
+          TMP_PROFILE="$RUNNER_TEMP/muxed-ci.mobileprovision"
+          printf '%s' "$APPLE_PROVISIONING_PROFILE_B64" | base64 --decode > "$TMP_PROFILE"
+          PROFILE_UUID="$(security cms -D -i "$TMP_PROFILE" | plutil -extract UUID raw -)"
+          echo "CI_PROFILE_UUID=$PROFILE_UUID" >> "$GITHUB_ENV"
+          for PROFILE_DIR in \
+            "$HOME/Library/MobileDevice/Provisioning Profiles" \
+            "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
+            mkdir -p "$PROFILE_DIR"
+            cp "$TMP_PROFILE" "$PROFILE_DIR/${PROFILE_UUID}.mobileprovision"
+          done
+          rm -f "$TMP_PROFILE"
 
           mkdir -p "$HOME/.appstoreconnect/private_keys"
           KEY_PATH="$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
@@ -219,6 +235,14 @@ jobs:
             export MARKETING_VERSION="$VER"
           fi
           NOTES="${{ inputs.release_notes }}"
+          if [ -z "$NOTES" ]; then
+            PREV_TAG="$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)"
+            if [ -n "$PREV_TAG" ]; then
+              NOTES="$(git log "${PREV_TAG}..HEAD" --pretty=format:'- %s' -n 20)"
+            else
+              NOTES="$(git log --pretty=format:'- %s' -n 10)"
+            fi
+          fi
           if [ -n "$NOTES" ]; then
             tools/release-testflight.sh --upload --notes "$NOTES"
           else
@@ -230,4 +254,6 @@ jobs:
         shell: bash
         run: |
           security delete-keychain "$CI_KEYCHAIN_PATH" 2>/dev/null || true
-          rm -f "$RUNNER_TEMP/dist.p12" "$ASC_KEY_PATH" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/dist.p12" "$RUNNER_TEMP/AppleWWDRCAG3.cer" "$ASC_KEY_PATH" \
+            "$HOME/Library/MobileDevice/Provisioning Profiles/${CI_PROFILE_UUID}.mobileprovision" \
+            "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/${CI_PROFILE_UUID}.mobileprovision" 2>/dev/null || true

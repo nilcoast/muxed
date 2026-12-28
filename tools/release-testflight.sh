@@ -15,7 +15,7 @@ MAC_HOST="${MAC_HOST:-erik-mbp}"
 MAC_PATH="${MAC_PATH:-~/dev/zj-mobile}"
 TEAM_ID="${DEVELOPMENT_TEAM:-W3F78V6W2H}"
 MARKETING_VERSION="${MARKETING_VERSION:-1.0.1}"
-BUILD_NUMBER="${BUILD_NUMBER:-$(date +%Y%m%d%H%M)}"
+BUILD_NUMBER="${BUILD_NUMBER:-$(date -u +%Y%m%d%H%M)}"
 ASC_APP_ID="${ASC_APP_ID:-6845321894}"
 RELEASE_NOTES="${RELEASE_NOTES:-}"
 
@@ -212,10 +212,9 @@ if [ "${UPLOAD}" -eq 1 ]; then
             --apiKey "${ASC_KEY_ID}" \
             --apiIssuer "${ASC_ISSUER_ID}"
 
-        if [ -n "${RELEASE_NOTES}" ]; then
-            echo "==> Publishing TestFlight 'What to Test' notes for build ${BUILD_NUMBER}..."
-            KEY_FILE="${ASC_KEY_PATH:-$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8}"
-            python3 - "${ASC_KEY_ID}" "${ASC_ISSUER_ID}" "${KEY_FILE}" "${ASC_APP_ID}" "${BUILD_NUMBER}" "${RELEASE_NOTES}" <<'PY'
+        echo "==> Finalizing TestFlight build ${BUILD_NUMBER} on App Store Connect..."
+        KEY_FILE="${ASC_KEY_PATH:-$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8}"
+        python3 - "${ASC_KEY_ID}" "${ASC_ISSUER_ID}" "${KEY_FILE}" "${ASC_APP_ID}" "${BUILD_NUMBER}" "${RELEASE_NOTES}" <<'PY'
 import base64, json, subprocess, sys, time, urllib.error, urllib.request
 
 key_id, issuer_id, key_path, app_id, build_num, notes = sys.argv[1:7]
@@ -264,26 +263,27 @@ for attempt in range(1, 37):
 if not build_id:
     raise RuntimeError(f"Timed out waiting for build {build_num} to reach VALID state")
 
-locs = asc("GET", f"/v1/builds/{build_id}/betaBuildLocalizations").get("data", [])
-en_loc = next((l for l in locs if l["attributes"].get("locale") == "en-US"), None)
-if en_loc:
-    asc("PATCH", f"/v1/betaBuildLocalizations/{en_loc['id']}", {
-        "data": {
-            "type": "betaBuildLocalizations",
-            "id": en_loc["id"],
-            "attributes": {"whatsNew": notes},
-        }
-    })
-    print(f"Updated en-US TestFlight notes on build {build_num}")
-else:
-    asc("POST", "/v1/betaBuildLocalizations", {
-        "data": {
-            "type": "betaBuildLocalizations",
-            "attributes": {"locale": "en-US", "whatsNew": notes},
-            "relationships": {"build": {"data": {"type": "builds", "id": build_id}}},
-        }
-    })
-    print(f"Created en-US TestFlight notes on build {build_num}")
+if notes.strip():
+    locs = asc("GET", f"/v1/builds/{build_id}/betaBuildLocalizations").get("data", [])
+    en_loc = next((l for l in locs if l["attributes"].get("locale") == "en-US"), None)
+    if en_loc:
+        asc("PATCH", f"/v1/betaBuildLocalizations/{en_loc['id']}", {
+            "data": {
+                "type": "betaBuildLocalizations",
+                "id": en_loc["id"],
+                "attributes": {"whatsNew": notes},
+            }
+        })
+        print(f"Updated en-US TestFlight notes on build {build_num}")
+    else:
+        asc("POST", "/v1/betaBuildLocalizations", {
+            "data": {
+                "type": "betaBuildLocalizations",
+                "attributes": {"locale": "en-US", "whatsNew": notes},
+                "relationships": {"build": {"data": {"type": "builds", "id": build_id}}},
+            }
+        })
+        print(f"Created en-US TestFlight notes on build {build_num}")
 
 groups = asc("GET", f"/v1/apps/{app_id}/betaGroups").get("data", [])
 ext_ids = [g["id"] for g in groups if not g["attributes"].get("isInternalGroup")]
@@ -304,7 +304,6 @@ if ext_ids:
         if "409" not in str(err):
             raise
 PY
-        fi
     else
         echo "ERROR: Set ASC_KEY_ID and ASC_ISSUER_ID in ~/.config/muxed/testflight.env on ${MAC_HOST} to upload." >&2
         exit 1
