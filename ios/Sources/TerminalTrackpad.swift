@@ -121,22 +121,53 @@ struct FloatingCursorStepper {
     }
 }
 
-/// Safe classification for opening terminal links without crashing `SFSafariViewController`
-/// on non-HTTP(S) schemes.
+/// Safe classification for opening terminal links and image paths without crashing
+/// `SFSafariViewController` on non-HTTP(S) schemes.
 enum TerminalLinkAction: Equatable {
     case safari(URL)
     case external(URL)
+    case remoteImagePath(String)
+    case remoteImageURL(URL)
     case copyOnly(String)
+
+    private static let imageExtensions: Set<String> = [
+        "png", "jpg", "jpeg", "webp", "gif", "heic", "heif", "bmp", "tif", "tiff", "svg"
+    ]
+
+    static func isImagePath(_ path: String) -> Bool {
+        let base = path.split(whereSeparator: { $0 == "?" || $0 == "#" }).first.map(String.init) ?? path
+        let name = (base as NSString).lastPathComponent
+        guard !name.isEmpty, let dot = name.lastIndex(of: "."), dot != name.startIndex else {
+            return false
+        }
+        let ext = String(name[name.index(after: dot)...]).lowercased()
+        return imageExtensions.contains(ext)
+    }
 
     static func classify(_ rawUri: String) -> TerminalLinkAction {
         let trimmed = rawUri.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, let url = URL(string: trimmed), let scheme = url.scheme?.lowercased() else {
+        guard !trimmed.isEmpty else { return .copyOnly("") }
+
+        if trimmed.hasPrefix("/") || trimmed.hasPrefix("~/") {
+            return isImagePath(trimmed) ? .remoteImagePath(trimmed) : .copyOnly(trimmed)
+        }
+
+        guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased() else {
             return .copyOnly(trimmed)
         }
         switch scheme {
         case "http", "https":
             if let host = url.host, !host.isEmpty {
+                if isImagePath(url.path) {
+                    return .remoteImageURL(url)
+                }
                 return .safari(url)
+            }
+            return .copyOnly(trimmed)
+        case "file":
+            let filePath = url.path
+            if !filePath.isEmpty && isImagePath(filePath) {
+                return .remoteImagePath(filePath)
             }
             return .copyOnly(trimmed)
         case "mailto", "muxed", "zjm":

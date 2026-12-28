@@ -398,19 +398,31 @@ do {
           "s1=\(s1), s2=\(s2), s3=\(s3), s4=\(s4), afterEnd=\(afterEnd)")
 }
 
-// 16. TerminalLinkAction safely classifies HTTP(S), external, and non-web schemes
+// 16. TerminalLinkAction safely classifies HTTP(S), image paths/URLs, external, and non-web schemes
 do {
     let web = TerminalLinkAction.classify("https://github.com/nilcoast/zj-mobile")
+    let imgUrl = TerminalLinkAction.classify("https://muxed.nilcoast.com/img/hosts-dark.png")
+    let absImg = TerminalLinkAction.classify("/home/erik/.cache/zj-mobile/uploads/paste_1798458039.png")
+    let tildeImg = TerminalLinkAction.classify("~/shots/demo.webp")
+    let fileImg = TerminalLinkAction.classify("file:///tmp/out.jpg")
     let mail = TerminalLinkAction.classify("mailto:dev@nilcoast.com")
     let file = TerminalLinkAction.classify("file:///etc/hosts")
     let bad = TerminalLinkAction.classify("https://")
     check("https classifies as .safari",
           web == .safari(URL(string: "https://github.com/nilcoast/zj-mobile")!),
           "got=\(web)")
+    check("https image URL classifies as .remoteImageURL",
+          imgUrl == .remoteImageURL(URL(string: "https://muxed.nilcoast.com/img/hosts-dark.png")!),
+          "got=\(imgUrl)")
+    check("absolute, tilde, and file:// image paths classify as .remoteImagePath",
+          absImg == .remoteImagePath("/home/erik/.cache/zj-mobile/uploads/paste_1798458039.png")
+              && tildeImg == .remoteImagePath("~/shots/demo.webp")
+              && fileImg == .remoteImagePath("/tmp/out.jpg"),
+          "abs=\(absImg), tilde=\(tildeImg), fileImg=\(fileImg)")
     check("mailto classifies as .external",
           mail == .external(URL(string: "mailto:dev@nilcoast.com")!),
           "got=\(mail)")
-    check("file:// and hostless URL classify as .copyOnly so SFSafariViewController never crashes",
+    check("non-image file:// and hostless URL classify as .copyOnly so SFSafariViewController never crashes",
           file == .copyOnly("file:///etc/hosts") && bad == .copyOnly("https://"),
           "file=\(file), bad=\(bad)")
 }

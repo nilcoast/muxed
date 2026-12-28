@@ -1,5 +1,6 @@
 import AVFoundation
 import PhotosUI
+import QuickLook
 import SafariServices
 import SwiftUI
 import UIKit
@@ -92,6 +93,8 @@ struct SessionWorkspaceView: View {
     @State private var showCameraPicker = false
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var uploadingPhoto = false
+    @State private var loadingPreviewImage = false
+    @State private var previewImageFile: IdentifiableURL?
     @State private var activeSafariURL: IdentifiableURL?
     @State private var trackpadHUD: String?
 
@@ -536,6 +539,14 @@ struct SessionWorkspaceView: View {
             SafariLinkSheet(url: item.url)
                 .ignoresSafeArea()
         }
+        .sheet(item: $previewImageFile, onDismiss: {
+            cleanupTempPreviewFiles()
+        }) { item in
+            QuickLookPreviewSheet(fileURL: item.url) {
+                previewImageFile = nil
+            }
+            .ignoresSafeArea()
+        }
         .fullScreenCover(isPresented: $showCameraPicker) {
             CameraImagePicker(
                 onCapture: { image in
@@ -773,12 +784,106 @@ struct SessionWorkspaceView: View {
         case .external(let url):
             ZjmHaptics.light()
             UIApplication.shared.open(url)
+        case .remoteImagePath(let path):
+            previewRemoteImagePath(path)
+        case .remoteImageURL(let url):
+            previewRemoteImageURL(url)
         case .copyOnly(let text):
             guard !text.isEmpty else { return }
             UIPasteboard.general.string = text
             ZjmHaptics.light()
             showToast("Copied link", icon: "link", tint: .green)
         }
+    }
+
+    private func previewRemoteImagePath(_ path: String) {
+        guard !loadingPreviewImage else { return }
+        ZjmHaptics.light()
+        loadingPreviewImage = true
+        showToast("Loading image…", icon: "photo", tint: .secondary)
+        Task {
+            defer {
+                Task { @MainActor in
+                    loadingPreviewImage = false
+                }
+            }
+            let (hc, _) = await app.client(for: host, forceResolve: false)
+            do {
+                let bytes = try await hc.downloadFile(remotePath: path, maxBytes: 15 * 1024 * 1024)
+                guard !bytes.isEmpty else {
+                    await MainActor.run {
+                        showToast("Image is empty", icon: "photo", tint: .orange)
+                    }
+                    return
+                }
+                let filename = (path as NSString).lastPathComponent
+                let tempURL = try writePreviewTempFile(data: bytes, suggestedName: filename)
+                await MainActor.run {
+                    keyboardActive = false
+                    toastState = nil
+                    previewImageFile = IdentifiableURL(url: tempURL)
+                }
+            } catch {
+                await MainActor.run {
+                    ZjmHaptics.warning()
+                    showToast("Could not load image", icon: "xmark.octagon", tint: .red)
+                }
+            }
+        }
+    }
+
+    private func previewRemoteImageURL(_ url: URL) {
+        guard !loadingPreviewImage else { return }
+        ZjmHaptics.light()
+        loadingPreviewImage = true
+        showToast("Loading image…", icon: "photo", tint: .secondary)
+        Task {
+            defer {
+                Task { @MainActor in
+                    loadingPreviewImage = false
+                }
+            }
+            do {
+                let (data, resp) = try await URLSession.shared.data(from: url)
+                let okStatus = (resp as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? true
+                guard okStatus, !data.isEmpty, data.count <= 15 * 1024 * 1024 else {
+                    await MainActor.run {
+                        keyboardActive = false
+                        activeSafariURL = IdentifiableURL(url: url)
+                    }
+                    return
+                }
+                let filename = url.lastPathComponent.isEmpty ? "image.png" : url.lastPathComponent
+                let tempURL = try writePreviewTempFile(data: data, suggestedName: filename)
+                await MainActor.run {
+                    keyboardActive = false
+                    toastState = nil
+                    previewImageFile = IdentifiableURL(url: tempURL)
+                }
+            } catch {
+                await MainActor.run {
+                    keyboardActive = false
+                    activeSafariURL = IdentifiableURL(url: url)
+                }
+            }
+        }
+    }
+
+    private func previewTempDirectory() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("zjm-image-preview", isDirectory: true)
+    }
+
+    private func writePreviewTempFile(data: Data, suggestedName: String) throws -> URL {
+        let dir = previewTempDirectory().appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let cleanName = suggestedName.isEmpty ? "image.png" : (suggestedName as NSString).lastPathComponent
+        let fileURL = dir.appendingPathComponent(cleanName)
+        try data.write(to: fileURL, options: .atomic)
+        return fileURL
+    }
+
+    private func cleanupTempPreviewFiles() {
+        try? FileManager.default.removeItem(at: previewTempDirectory())
     }
 
     private func copyTerminalLink(_ rawUri: String) {
@@ -1294,6 +1399,50 @@ private struct SafariLinkSheet: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ uiViewController: SFSafariViewController, context: Context) {}
+}
+
+private struct QuickLookPreviewSheet: UIViewControllerRepresentable {
+    let fileURL: URL
+    let onDismiss: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(fileURL: fileURL, onDismiss: onDismiss)
+    }
+
+    func makeUIViewController(context: Context) -> UINavigationController {
+        let preview = QLPreviewController()
+        preview.dataSource = context.coordinator
+        preview.navigationItem.leftBarButtonItem = UIBarButtonItem(
+            barButtonSystemItem: .done,
+            target: context.coordinator,
+            action: #selector(Coordinator.dismissTapped)
+        )
+        return UINavigationController(rootViewController: preview)
+    }
+
+    func updateUIViewController(_ uiViewController: UINavigationController, context: Context) {}
+
+    final class Coordinator: NSObject, QLPreviewControllerDataSource {
+        let fileURL: URL
+        let onDismiss: () -> Void
+
+        init(fileURL: URL, onDismiss: @escaping () -> Void) {
+            self.fileURL = fileURL
+            self.onDismiss = onDismiss
+        }
+
+        func numberOfPreviewItems(in controller: QLPreviewController) -> Int {
+            1
+        }
+
+        func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
+            fileURL as NSURL
+        }
+
+        @objc func dismissTapped() {
+            onDismiss()
+        }
+    }
 }
 
 private struct CameraImagePicker: UIViewControllerRepresentable {

@@ -927,6 +927,20 @@ impl HostClient {
         let (client, _) = self.ensure_connected().await?;
         client.upload_file(&filename, &data).await.map_err(Into::into)
     }
+
+    /// Download raw bytes of a remote file over SSH (expanding leading `~/`, capped at `max_bytes`)
+    /// for in-app image preview.
+    pub async fn download_file(
+        &self,
+        remote_path: String,
+        max_bytes: u64,
+    ) -> Result<Vec<u8>, FfiError> {
+        let (client, _) = self.ensure_connected().await?;
+        client
+            .download_file(&remote_path, max_bytes as usize)
+            .await
+            .map_err(Into::into)
+    }
 }
 
 fn nav_dir_from_u8(dir: u8) -> NavDir {

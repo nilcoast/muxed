@@ -691,12 +691,29 @@ struct MetalTerminalView: UIViewRepresentable {
         ) -> UIMenu? {
             var actions: [UIAction] = []
             if let uri = longPressLinkUri {
-                actions.append(UIAction(title: "Open Link", image: UIImage(systemName: "safari")) { [weak self] _ in
-                    self?.onTapLink?(uri)
-                })
-                actions.append(UIAction(title: "Copy Link", image: UIImage(systemName: "link")) { [weak self] _ in
-                    self?.onCopyLink?(uri)
-                })
+                switch TerminalLinkAction.classify(uri) {
+                case .remoteImagePath:
+                    actions.append(UIAction(title: "Preview Image", image: UIImage(systemName: "photo")) { [weak self] _ in
+                        self?.onTapLink?(uri)
+                    })
+                    actions.append(UIAction(title: "Copy Path", image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in
+                        self?.onCopyLink?(uri)
+                    })
+                case .remoteImageURL:
+                    actions.append(UIAction(title: "Preview Image", image: UIImage(systemName: "photo")) { [weak self] _ in
+                        self?.onTapLink?(uri)
+                    })
+                    actions.append(UIAction(title: "Copy Link", image: UIImage(systemName: "link")) { [weak self] _ in
+                        self?.onCopyLink?(uri)
+                    })
+                default:
+                    actions.append(UIAction(title: "Open Link", image: UIImage(systemName: "safari")) { [weak self] _ in
+                        self?.onTapLink?(uri)
+                    })
+                    actions.append(UIAction(title: "Copy Link", image: UIImage(systemName: "link")) { [weak self] _ in
+                        self?.onCopyLink?(uri)
+                    })
+                }
             }
             if UIPasteboard.general.hasStrings {
                 actions.append(UIAction(title: "Paste", image: UIImage(systemName: "doc.on.clipboard")) { [weak self] _ in

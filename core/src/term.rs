@@ -947,6 +947,196 @@ fn detect_plain_text_links(
             }
         }
     }
+
+    detect_plain_text_image_paths(cols, rows, row_wrapped, cells, links);
+}
+
+fn is_path_prefix_boundary(prev: Option<char>) -> bool {
+    match prev {
+        None => true,
+        Some(ch) if ch.is_whitespace() || is_vertical_pane_border(ch) => true,
+        Some('(' | '[' | '{' | '<' | '\'' | '"' | '`' | '=' | ':' | ',' | ';' | '|') => true,
+        Some(_) => false,
+    }
+}
+
+fn image_path_prefix_len_at(
+    cells: &[CellSnapshot],
+    cols: usize,
+    row: usize,
+    col: usize,
+    limit: usize,
+) -> Option<usize> {
+    let base = row * cols;
+    let b0 = cell_single_ascii_byte(&cells[base + col])?;
+    if b0 == b'/' {
+        return (col + 2 <= limit).then_some(1);
+    }
+    if b0 == b'~'
+        && col + 2 < limit
+        && cell_single_ascii_byte(&cells[base + col + 1]) == Some(b'/')
+    {
+        return Some(2);
+    }
+    if b0.eq_ignore_ascii_case(&b'f')
+        && col + 8 <= limit
+        && cell_single_ascii_byte(&cells[base + col + 1])?.eq_ignore_ascii_case(&b'i')
+        && cell_single_ascii_byte(&cells[base + col + 2])?.eq_ignore_ascii_case(&b'l')
+        && cell_single_ascii_byte(&cells[base + col + 3])?.eq_ignore_ascii_case(&b'e')
+        && cell_single_ascii_byte(&cells[base + col + 4]) == Some(b':')
+        && cell_single_ascii_byte(&cells[base + col + 5]) == Some(b'/')
+        && cell_single_ascii_byte(&cells[base + col + 6]) == Some(b'/')
+    {
+        return Some(7);
+    }
+    None
+}
+
+fn has_image_extension(path: &str) -> bool {
+    let core = path.split(['?', '#']).next().unwrap_or(path);
+    let fname = core.rsplit('/').next().unwrap_or(core);
+    let Some((_, ext)) = fname.rsplit_once('.') else {
+        return false;
+    };
+    if fname.starts_with('.') && fname.len() == ext.len() + 1 {
+        return false;
+    }
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "png" | "jpg" | "jpeg" | "webp" | "gif" | "heic" | "heif" | "bmp" | "tif" | "tiff" | "svg"
+    )
+}
+
+fn detect_plain_text_image_paths(
+    cols: u16,
+    rows: u16,
+    row_wrapped: &[bool],
+    cells: &mut [CellSnapshot],
+    links: &mut Vec<GridLink>,
+) {
+    let cols_n = usize::from(cols);
+    let rows_n = usize::from(rows);
+    if cols_n < 6 || rows_n == 0 || cells.len() < cols_n * rows_n {
+        return;
+    }
+
+    for r in 0..rows_n {
+        let base = r * cols_n;
+        let mut c = 0usize;
+        while c + 5 < cols_n {
+            if (cells[base + c].flags & attr_flags::HYPERLINK) != 0 {
+                c += 1;
+                continue;
+            }
+            let Some(prefix_len) = image_path_prefix_len_at(cells, cols_n, r, c, cols_n) else {
+                c += 1;
+                continue;
+            };
+            let prev = if c > 0 {
+                cell_single_char(&cells[base + c - 1])
+            } else {
+                None
+            };
+            if !is_path_prefix_boundary(prev) {
+                c += 1;
+                continue;
+            }
+
+            let (pane_left, pane_right) = pane_bounds_on_row(cells, cols_n, r, c);
+            if c + prefix_len >= pane_right {
+                c += 1;
+                continue;
+            }
+
+            let mut path = String::new();
+            let mut segments: Vec<(usize, usize, usize)> = Vec::new();
+            let mut cur_r = r;
+            let mut cur_c = c;
+            let mut hit_link = false;
+
+            for _wrap_step in 0..8 {
+                let seg_base = cur_r * cols_n;
+                let seg_start = cur_c;
+                let mut seg_end = seg_start;
+                while cur_c < pane_right {
+                    if (cells[seg_base + cur_c].flags & attr_flags::HYPERLINK) != 0 {
+                        hit_link = true;
+                        break;
+                    }
+                    let Some(ch) = cell_single_char(&cells[seg_base + cur_c]) else {
+                        break;
+                    };
+                    if !is_url_char(ch) {
+                        break;
+                    }
+                    path.push(ch);
+                    seg_end = cur_c;
+                    cur_c += 1;
+                }
+                if cur_c == seg_start {
+                    break;
+                }
+                segments.push((cur_r, seg_start, seg_end));
+                if hit_link || cur_c < pane_right || cur_r + 1 >= rows_n {
+                    break;
+                }
+
+                let next_r = cur_r + 1;
+                let next_base = next_r * cols_n;
+                if pane_left > 0 {
+                    let has_border = cell_single_char(&cells[next_base + pane_left - 1])
+                        .is_some_and(is_vertical_pane_border);
+                    if !has_border {
+                        break;
+                    }
+                }
+                let next_first = cell_single_char(&cells[next_base + pane_left]);
+                let next_is_path = next_first.is_some_and(is_url_char);
+                let next_starts_scheme =
+                    scheme_len_at(cells, cols_n, next_r, pane_left, pane_right).is_some();
+                let is_soft_wrap = row_wrapped.get(cur_r).copied().unwrap_or(false);
+                if (!is_soft_wrap && !next_is_path) || !next_is_path || next_starts_scheme {
+                    break;
+                }
+                cur_r = next_r;
+                cur_c = pane_left;
+            }
+
+            let mut to_trim = trim_url_trailing(&mut path);
+            while to_trim > 0 {
+                if let Some(last) = segments.last_mut() {
+                    let seg_len = last.2 - last.1 + 1;
+                    if to_trim >= seg_len {
+                        to_trim -= seg_len;
+                        segments.pop();
+                    } else {
+                        last.2 -= to_trim;
+                        to_trim = 0;
+                    }
+                } else {
+                    break;
+                }
+            }
+
+            if path.len() > prefix_len + 4 && has_image_extension(&path) && !segments.is_empty() {
+                for &(sr, s_start, s_end) in &segments {
+                    for col_i in s_start..=s_end {
+                        cells[sr * cols_n + col_i].flags |= attr_flags::HYPERLINK;
+                    }
+                    links.push(GridLink {
+                        uri: path.clone(),
+                        row: sr as u16,
+                        start_col: s_start as u16,
+                        end_col: s_end as u16,
+                    });
+                }
+                let first_seg_end = segments[0].2;
+                c = first_seg_end + 1;
+            } else {
+                c += 1;
+            }
+        }
+    }
 }
 
 type VtSnapshotResult = Result<(Option<GridSnapshot>, Vec<String>), TermError>;
@@ -1293,6 +1483,33 @@ mod tests {
         // Clean forced snapshot matches cached state.
         assert!(inc.snapshot(false).unwrap().is_none());
         assert_eq!(inc.snapshot(true).unwrap().unwrap(), s1_replay);
+    }
+
+    #[test]
+    fn plain_text_image_paths_wrap_and_trim_punctuation() {
+        let mut term = LocalTerminal::new(30, 6).expect("terminal init");
+        term.feed_vt(
+            b"(/home/erik/.cache/zj-mobile/uploads/paste_1798458039.png),\r\n~/shots/demo.webp!\r\nfile:///tmp/out.jpg.\r\n/tmp/not_an_image.txt\r\n",
+        );
+        let snap = term.snapshot(true).unwrap().unwrap();
+        let uris: Vec<&str> = snap.links.iter().map(|l| l.uri.as_str()).collect();
+        assert_eq!(
+            uris,
+            vec![
+                "/home/erik/.cache/zj-mobile/uploads/paste_1798458039.png",
+                "/home/erik/.cache/zj-mobile/uploads/paste_1798458039.png",
+                "~/shots/demo.webp",
+                "file:///tmp/out.jpg",
+            ]
+        );
+        assert_eq!(snap.links[0].row, 0);
+        assert_eq!((snap.links[0].start_col, snap.links[0].end_col), (1, 29));
+        assert_eq!(snap.links[1].row, 1);
+        assert_eq!((snap.links[1].start_col, snap.links[1].end_col), (0, 26));
+        assert_eq!(snap.links[2].row, 2);
+        assert_eq!((snap.links[2].start_col, snap.links[2].end_col), (0, 16));
+        assert_eq!(snap.links[3].row, 3);
+        assert_eq!((snap.links[3].start_col, snap.links[3].end_col), (0, 18));
     }
 
     #[test]

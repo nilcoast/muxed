@@ -513,6 +513,54 @@ impl SshClient {
         Ok(String::from_utf8_lossy(&stdout).trim().to_owned())
     }
 
+    /// Download raw bytes of a remote file (expanding leading `~/`) over SSH exec, capped at `max_bytes`.
+    pub async fn download_file(
+        &self,
+        remote_path: &str,
+        max_bytes: usize,
+    ) -> Result<Vec<u8>, SshError> {
+        let cap = max_bytes.clamp(1, 32 * 1024 * 1024);
+        let cmd = build_download_file_cmd(remote_path, cap);
+        let mut channel = self.handle.channel_open_session().await?;
+        channel.exec(true, cmd.as_bytes()).await?;
+
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        let mut exit_status = 0u32;
+        let mut exceeded = false;
+        while let Some(msg) = channel.wait().await {
+            match msg {
+                ChannelMsg::Data { data } => {
+                    if stdout.len().saturating_add(data.len()) > cap {
+                        exceeded = true;
+                        break;
+                    }
+                    stdout.extend_from_slice(&data);
+                }
+                ChannelMsg::ExtendedData { data, ext: 1 } => stderr.extend_from_slice(&data),
+                ChannelMsg::ExitStatus { exit_status: code } => exit_status = code,
+                ChannelMsg::Eof | ChannelMsg::Close => {}
+                _ => {}
+            }
+        }
+        if exceeded {
+            let _ = channel.close().await;
+            return Err(SshError::ExecFailed {
+                cmd: "download_file".into(),
+                status: 1,
+                stderr: format!("file exceeds {cap} byte limit"),
+            });
+        }
+        if exit_status != 0 {
+            return Err(SshError::ExecFailed {
+                cmd: "download_file".into(),
+                status: exit_status,
+                stderr: String::from_utf8_lossy(&stderr).trim().to_owned(),
+            });
+        }
+        Ok(stdout)
+    }
+
 
     /// Open a byte stream to a remote Unix domain socket. Tries
     /// `direct-streamlocal@openssh.com` first; falls back to `exec socat - UNIX-CONNECT:<sock>`
@@ -570,6 +618,20 @@ impl SshClient {
             .await?;
         Ok(())
     }
+}
+
+fn build_download_file_cmd(remote_path: &str, max_bytes: usize) -> String {
+    format!(
+        concat!(
+            "sh -c 'case \"$1\" in \"~/\"*) p=\"$HOME/$(printf \"%s\" \"$1\" | cut -c3-)\" ;; *) p=\"$1\" ;; esac; ",
+            "if [ ! -f \"$p\" ] || [ ! -r \"$p\" ]; then echo \"file not found\" >&2; exit 2; fi; ",
+            "sz=$(wc -c < \"$p\" | tr -d \"[:space:]\"); ",
+            "if [ \"$sz\" -gt \"$2\" ]; then echo \"file too large ($sz bytes)\" >&2; exit 3; fi; ",
+            "exec cat \"$p\"' _ {} {}"
+        ),
+        shell_single_quote(remote_path),
+        max_bytes
+    )
 }
 
 fn build_resolve_session_socket_cmd(dir: &str, session: &str) -> String {
@@ -839,6 +901,40 @@ mod tests {
             String::from_utf8_lossy(&out.stdout).trim(),
             sock_file.to_str().unwrap()
         );
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn download_file_cmd_expands_tilde_reads_bytes_and_enforces_cap() {
+        use std::process::Command;
+
+        let tmp = std::env::temp_dir().join(format!("zjm-dl-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let file = tmp.join("pic.png");
+        let payload = b"\x89PNG\r\n\x1a\nhello";
+        std::fs::write(&file, payload).unwrap();
+
+        let cmd_ok = build_download_file_cmd("~/pic.png", 1024);
+        let out = Command::new("sh")
+            .arg("-c")
+            .arg(&cmd_ok)
+            .env("HOME", &tmp)
+            .output()
+            .expect("sh available");
+        assert!(out.status.success(), "stderr={}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(out.stdout, payload);
+
+        let cmd_big = build_download_file_cmd(file.to_str().unwrap(), 4);
+        let out_big = Command::new("sh")
+            .arg("-c")
+            .arg(&cmd_big)
+            .output()
+            .expect("sh available");
+        assert!(!out_big.status.success());
+        assert!(String::from_utf8_lossy(&out_big.stderr).contains("too large"));
+
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
