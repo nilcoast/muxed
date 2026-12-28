@@ -7,6 +7,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     openssh-server \
     tmux \
     socat \
+    python3 \
     curl \
     ca-certificates \
     bash \

@@ -35,5 +35,6 @@ A temporary sandboxed demo SSH host is available for review:
 2. Tap Save, then tap Demo to list live sessions (`demo` for Zellij, `ops` for Tmux).
 3. Tap `demo` to attach and follow the walkthrough printed in the terminal
    (type commands, tap the Tabs icon on the keyboard bar for the vertical tab/pane
-   switcher, swipe the title bar to switch tabs, tap the pencil icon for $EDITOR).
+   switcher, swipe the title bar to switch tabs, tap the pencil icon for $EDITOR,
+   tap `~/walkthrough/sample.png` to preview an image via QuickLook).
 ```

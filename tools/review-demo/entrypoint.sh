@@ -35,14 +35,34 @@ MUXED DEMO WALKTHROUGH
 You are attached to a live Zellij session over SSH.
 
 Try these in Muxed:
-1. Type any command (e.g. `ls`, `cat README.txt`, `date`) and press Return.
+1. Type any command (e.g. ls, cat README.txt, date) and press Return.
 2. Tap the Tabs button on the keyboard bar (or the session title) to open
    the vertical tab/pane switcher and jump between tabs (welcome, code, logs).
 3. Swipe left or right on the top title bar to step between tabs.
 4. Tap the pencil button on the keyboard bar to test the multiline $EDITOR.
-5. Long-press the terminal to Select & Copy or drag the cursor trackpad.
-6. Back out to the host screen to also test the `ops` Tmux session.
+5. Tap ~/walkthrough/sample.png to preview a remote image over SSH.
+6. Long-press the terminal to Select & Copy or drag the cursor trackpad.
+7. Back out to the host screen to also test the `ops` Tmux session.
 EOF
+
+python3 - "${DEMO_HOME}/walkthrough/sample.png" <<'PY'
+import struct, sys, zlib
+w, h = 160, 160
+rows = bytearray()
+for y in range(h):
+    rows.append(0)
+    for x in range(w):
+        if 24 <= x < 136 and 24 <= y < 136 and ((x // 16) + (y // 16)) % 2 == 0:
+            rows.extend((10, 132, 255))
+        elif 20 <= x < 140 and 20 <= y < 140:
+            rows.extend((28, 28, 30))
+        else:
+            rows.extend((0, 0, 0))
+def chunk(t, d):
+    return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(bytes(rows))) + chunk(b"IEND", b"")
+open(sys.argv[1], "wb").write(png)
+PY
 
 cat > "${DEMO_HOME}/walkthrough/hello.rs" <<'EOF'
 fn main() {
@@ -96,7 +116,7 @@ cd '${DEMO_HOME}/walkthrough'
 zellij attach --create-background demo
 script -qfec 'stty rows 34 cols 54; exec zellij attach demo' /dev/null </dev/null >/dev/null 2>&1 &
 for _ in \$(seq 1 80); do
-    if zellij -s demo action list-panes --all --json 2>/dev/null | grep -q '\"is_plugin\":false'; then
+    if zellij -s demo action list-panes --all --json 2>/dev/null | grep -Eq '\"is_plugin\":[[:space:]]*false'; then
         break
     fi
     sleep 0.1
