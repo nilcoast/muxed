@@ -98,11 +98,12 @@ KbdInteractiveAuthentication no
 PubkeyAuthentication no
 PermitRootLogin no
 AllowUsers demo
-AllowTcpForwarding no
+AllowTcpForwarding yes
+PermitOpen none
 AllowStreamLocalForwarding yes
 PermitUserEnvironment yes
-MaxSessions 4
-MaxStartups 4:30:8
+MaxSessions 32
+MaxStartups 10:30:60
 UsePAM no
 StrictModes no
 EOF
