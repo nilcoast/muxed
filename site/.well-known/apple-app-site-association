@@ -1,0 +1,21 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": [
+          "W3F78V6W2H.com.nilcoast.muxed"
+        ],
+        "components": [
+          {
+            "/": "/open/*"
+          }
+        ]
+      }
+    ]
+  },
+  "webcredentials": {
+    "apps": [
+      "W3F78V6W2H.com.nilcoast.muxed"
+    ]
+  }
+}

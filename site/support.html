@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MUXED-SUPPORT(1)</title>
+  <meta name="description" content="Support and troubleshooting for Muxed iOS SSH client.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <span>MUXED-SUPPORT(1)</span>
+    <nav aria-label="Primary">
+      <a href="./">muxed(1)</a>
+      <a href="privacy.html">privacy</a>
+      <a href="https://github.com/nilcoast/muxed">github</a>
+    </nav>
+  </header>
+
+  <main>
+    <section>
+      <h1>NAME</h1>
+      <p>support — help and bug reports for Muxed</p>
+    </section>
+
+    <section>
+      <h2>CONTACT</h2>
+      <ul>
+        <li>Email: <a href="mailto:erik@nilcoast.com?subject=Muxed%20Support">erik@nilcoast.com</a></li>
+        <li>Issues: <a href="https://github.com/nilcoast/muxed/issues">github.com/nilcoast/muxed/issues</a></li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>COMMON CHECKS</h2>
+      <dl>
+        <dt>SSH authentication fails</dt>
+        <dd>
+          Open Settings &gt; Device SSH Key and append the public key to
+          <code>~/.ssh/authorized_keys</code> on the host (<code>chmod 600</code>).
+        </dd>
+
+        <dt>Host key changed warning</dt>
+        <dd>
+          Muxed pins SSH host keys TOFU in Keychain. If you rebuilt a host,
+          verify the SHA-256 fingerprint and tap Trust New Key, or long-press
+          the host row and choose Reset Pinned Host Key.
+        </dd>
+
+        <dt>No Zellij sessions listed</dt>
+        <dd>
+          Verify <code>zellij list-sessions</code> returns an active session on
+          the host and that <code>zellij</code> is 0.45+ for protobuf IPC.
+        </dd>
+
+        <dt>Local network / .local hostnames</dt>
+        <dd>
+          Allow Local Network access in iOS Settings &gt; Muxed for mDNS
+          (<code>.local</code>) and LAN hosts.
+        </dd>
+      </dl>
+    </section>
+  </main>
+
+  <footer>
+    <span><a href="./">muxed.nilcoast.com</a></span>
+    <span><a href="privacy.html">privacy(1)</a></span>
+  </footer>
+</body>
+</html>
