@@ -1,6 +1,6 @@
 ZELLIJ_REPO ?= $(HOME)/dev/zellij
 
-.PHONY: all check fix test perf perf-quick perf-save perf-compare e2e qa proto ios testflight-dryrun testflight
+.PHONY: all check fix test perf perf-quick perf-save perf-compare e2e qa proto ios testflight-dryrun testflight site-deploy
 
 all: check test
 
@@ -47,3 +47,9 @@ testflight-dryrun:
 
 testflight:
 	tools/release-testflight.sh --upload
+
+SITE_HOST ?= deploy@foozles-2026.tailf3308.ts.net
+SITE_DIR  ?= /home/deploy/muxed.nilcoast.com
+
+site-deploy:
+	rsync -a --delete site/ $(SITE_HOST):$(SITE_DIR)/

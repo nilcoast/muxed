@@ -50,7 +50,7 @@ struct HostListView: View {
                     ContentUnavailableView {
                         Label("No Hosts", systemImage: "terminal")
                     } description: {
-                        Text("Nothing in the host table yet. Point at a box on your tailnet or LAN with zellij or tmux running.")
+                        Text("Add a host running zellij or tmux over Tailscale or LAN.")
                     } actions: {
                         Button("Add Host") {
                             ZjmHaptics.light()
@@ -619,7 +619,7 @@ private struct SettingsSheet: View {
                 } header: {
                     Text("About")
                 } footer: {
-                    Text("Talks SSH straight to your box. No daemon, no relay, no account, no telemetry. Keys and host fingerprints stay in Keychain. Built on libghostty-vt, russh, and Metal.")
+                    Text("SSH client for existing zellij and tmux sessions. No host server; connects straight over SSH. Keys and host fingerprints stay in Keychain. Uses libghostty-vt, russh, Metal.")
                 }
             }
             .navigationTitle("Settings")

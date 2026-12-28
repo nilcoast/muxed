@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>muxed(1) — iOS SSH client for zellij and tmux</title>
+  <meta name="description" content="iOS SSH client for existing zellij and tmux sessions. No host server or daemon.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="bar">
+      <span class="man-id">MUXED(1)</span>
+      <nav aria-label="Primary">
+        <a href="https://github.com/nilcoast/muxed">github</a>
+        <a href="privacy.html">privacy</a>
+        <a href="https://nilcoast.com">nilcoast</a>
+      </nav>
+    </div>
+    <h1>Muxed</h1>
+    <p class="lede">
+      iOS SSH client for existing zellij and tmux sessions. No host server or
+      daemon— it connects over SSH to the session socket
+      (<code>direct-streamlocal</code> for zellij, <code>tmux -C</code> for tmux)
+      and renders with <code>libghostty-vt</code> over Metal.
+    </p>
+    <p class="lede">
+      Works with whatever runs inside the pane (shell, editor, TUI, coding agent).
+    </p>
+    <p class="actions">
+      <a class="primary" href="mailto:erik@nilcoast.com?subject=Muxed%20TestFlight">TestFlight invite</a>
+      <a href="https://github.com/nilcoast/muxed">Source (MIT)</a>
+      <a href="https://github.com/nilcoast/muxed/releases">CLI releases</a>
+    </p>
+  </header>
+
+  <main>
+    <section aria-labelledby="screens-heading">
+      <h2 id="screens-heading">Screens</h2>
+      <div class="screens">
+        <figure>
+          <img src="img/hosts-dark.png" alt="Muxed host list in dark mode showing Resume and Hosts sections" loading="lazy">
+          <figcaption>Hosts (dark)</figcaption>
+        </figure>
+        <figure>
+          <img src="img/hosts-light.png" alt="Muxed host list in light mode" loading="lazy">
+          <figcaption>Hosts (light)</figcaption>
+        </figure>
+        <figure>
+          <img src="img/workspace-dark.png" alt="Muxed terminal workspace with keyboard-matched accessory bar" loading="lazy">
+          <figcaption>Workspace &amp; accessory bar</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section aria-labelledby="how-heading">
+      <h2 id="how-heading">How it works</h2>
+      <dl>
+        <dt>Zellij</dt>
+        <dd>
+          Opens an SSH <code>direct-streamlocal</code> channel (with
+          <code>socat</code>/<code>nc</code> fallback) straight to the session
+          Unix socket and speaks Zellij's protobuf IPC directly.
+        </dd>
+
+        <dt>Tmux</dt>
+        <dd>
+          Streams <code>tmux -C</code> control mode over SSH exec— no wrapper
+          scripts or plugins on the host.
+        </dd>
+
+        <dt>Renderer</dt>
+        <dd>
+          Shared Rust core (<code>zjm-core</code>) runs
+          <code>libghostty-vt</code> for VT parsing and hands packed cell buffers
+          across UniFFI to a Metal instanced grid with a CoreText glyph atlas.
+        </dd>
+
+        <dt>Input</dt>
+        <dd>
+          Synchronized <code>UITextInput</code> shadow buffer gives native iOS
+          swipe typing, autocorrect, dictation, and spacebar trackpad cursor
+          movement directly on the terminal. Includes a keyboard-matched
+          accessory bar, an <code>$EDITOR</code> multiline scratchpad, OSC 52
+          clipboard, and photo/clipboard image upload over SSH.
+        </dd>
+
+        <dt>Navigation</dt>
+        <dd>
+          Stock iOS host and session lists. Tabs and panes live in a vertical
+          sheet plus horizontal title-bar swipe— no permanent horizontal tab
+          strip eating portrait rows.
+        </dd>
+      </dl>
+    </section>
+
+    <section aria-labelledby="req-heading">
+      <h2 id="req-heading">Requirements</h2>
+      <ul>
+        <li>iPhone or iPad on iOS 18+</li>
+        <li>SSH access over Tailscale, LAN, or public SSH (device Ed25519 key, imported key, or password)</li>
+        <li>Host running <code>zellij</code> (0.45+ for protobuf IPC) or <code>tmux</code></li>
+      </ul>
+    </section>
+
+    <section aria-labelledby="auth-heading">
+      <h2 id="auth-heading">Quick setup</h2>
+      <p>
+        Muxed generates a per-device Ed25519 keypair in the iOS Keychain. Open
+        <strong>Settings &gt; Device SSH Key</strong>, copy the one-liner, and
+        paste it onto your host:
+      </p>
+      <pre><code>mkdir -p ~/.ssh &amp;&amp; chmod 700 ~/.ssh
+echo 'ssh-ed25519 ... muxed@ios' &gt;&gt; ~/.ssh/authorized_keys
+chmod 600 ~/.ssh/authorized_keys</code></pre>
+      <p>
+        Bare hostnames race Tailscale MagicDNS and <code>.local</code> mDNS
+        automatically. Host keys are pinned TOFU in Keychain.
+      </p>
+    </section>
+  </main>
+
+  <footer>
+    <span>MIT License · <a href="https://github.com/nilcoast/muxed">github.com/nilcoast/muxed</a></span>
+    <span><a href="privacy.html">Privacy</a> · <a href="mailto:erik@nilcoast.com">erik@nilcoast.com</a></span>
+  </footer>
+</body>
+</html>

@@ -1,8 +1,8 @@
 # Muxed
 
-SSH into your box, attach to whatever zellij or tmux session is already running, leave no daemon behind.
+iOS SSH client for existing zellij and tmux sessions. No host server or daemon— it connects over SSH to the session socket (`direct-streamlocal` for zellij, `tmux -C` for tmux) and renders with `libghostty-vt` over Metal.
 
-A native iOS terminal and Rust core built to be agnostic to whatever shell, editor, TUI, or agent you run on the far end of the pipe.
+Works with whatever runs inside the pane (shell, editor, TUI, coding agent).
 
 - **Zellij**: SSH `direct-streamlocal` (or `socat`/`nc` fallback) straight into the session Unix socket via protobuf IPC
 - **Tmux**: streaming `tmux -C` control mode over SSH exec
