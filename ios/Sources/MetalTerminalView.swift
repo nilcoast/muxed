@@ -23,7 +23,7 @@ private func clearColorFromRgba(_ rgba: UInt32) -> MTLClearColor {
 
 /// MTKView subclass that reports layout-driven drawable size changes immediately (e.g. keyboard show/hide).
 final class ResizeNotifyingMTKView: MTKView {
-    var onLayoutDrawableSize: ((CGSize) -> Void)?
+    var onLayoutDrawableSize: (@MainActor (CGSize) -> Void)?
     private var lastNotifiedSize: CGSize = .zero
 
     override func layoutSubviews() {
@@ -40,6 +40,7 @@ final class ResizeNotifyingMTKView: MTKView {
 
 /// Renders a UniFFI `GridBuffer` directly with Metal instanced quads + CoreText glyph atlas.
 /// Caches GPU instance buffers across frames and debounces rapid resize events.
+@MainActor
 final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
     let device: MTLDevice
     private let commandQueue: MTLCommandQueue
@@ -244,10 +245,12 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
 
         pendingResizeWorkItem?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            if (cols, rows) != self.lastReportedGridSize {
-                self.lastReportedGridSize = (cols, rows)
-                self.onGridGeometryChanged?(cols, rows)
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if (cols, rows) != self.lastReportedGridSize {
+                    self.lastReportedGridSize = (cols, rows)
+                    self.onGridGeometryChanged?(cols, rows)
+                }
             }
         }
         pendingResizeWorkItem = work
