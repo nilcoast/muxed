@@ -99,4 +99,8 @@ jobs:
           echo "GHOSTTY_ZIG_SYSTEM_DIR=$RUNNER_TEMP/ghostty/libghostty-vt-${GHOSTTY_VT_VERSION}-deps" >> "$GITHUB_ENV"
 
       - name: Build XCFramework & unsigned iOS archive
+        env:
+          # Zig 0.17.0 hits a Threaded.zig processReplace compile error in -Odebug on iOS;
+          # ReleaseSmall for Ghostty + debug for Rust gives fast CI without thin LTO.
+          LIBGHOSTTY_VT_SYS_OPTIMIZE: ReleaseSmall
         run: PROFILE=debug tools/release-testflight.sh --unsigned

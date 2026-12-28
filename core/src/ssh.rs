@@ -449,53 +449,7 @@ impl SshClient {
         session: &str,
     ) -> Result<String, SshError> {
         let dir = self.resolve_socket_dir(explicit_dir).await?;
-        let py = r#"import glob, hashlib, os, sqlite3, stat, sys
-sock_dir, name = sys.argv[1], sys.argv[2]
-direct = os.path.join(sock_dir, name)
-try:
-    if stat.S_ISSOCK(os.stat(direct).st_mode):
-        sys.stdout.write(direct)
-        sys.exit(0)
-except OSError:
-    pass
-home = os.path.expanduser("~")
-xdg = os.environ.get("XDG_CACHE_HOME") or os.path.join(home, ".cache")
-cache_dirs = [
-    os.path.join(xdg, "zellij", "contract_version_1"),
-    os.path.join(home, "Library", "Caches", "org.Zellij-Contributors.Zellij", "contract_version_1"),
-]
-h = hashlib.sha256(sock_dir.encode("utf-8")).hexdigest()[:12]
-seen = set()
-dbs = []
-for cdir in cache_dirs:
-    for cand in [
-        os.path.join(cdir, f"session_index-{h}.sqlite"),
-        os.path.join(cdir, "session_index.sqlite"),
-        *sorted(glob.glob(os.path.join(cdir, "session_index-*.sqlite"))),
-    ]:
-        if cand not in seen and os.path.isfile(cand):
-            seen.add(cand)
-            dbs.append(cand)
-for db in dbs:
-    try:
-        conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-        row = conn.execute("SELECT id FROM sessions WHERE name = ? AND id IS NOT NULL", (name,)).fetchone()
-        conn.close()
-        if row and row[0]:
-            cand_sock = os.path.join(sock_dir, row[0])
-            if stat.S_ISSOCK(os.stat(cand_sock).st_mode):
-                sys.stdout.write(cand_sock)
-                sys.exit(0)
-    except Exception:
-        pass
-sys.stdout.write(direct)
-"#;
-        let cmd = format!(
-            "sh -c 'direct=\"$1/$2\"; if [ -S \"$direct\" ]; then printf \"%s\" \"$direct\"; elif command -v python3 >/dev/null 2>&1; then python3 -c {} \"$1\" \"$2\"; else printf \"%s\" \"$direct\"; fi' _ {} {}",
-            shell_single_quote(py),
-            shell_single_quote(&dir),
-            shell_single_quote(session),
-        );
+        let cmd = build_resolve_session_socket_cmd(&dir, session);
         let out = self.exec(&cmd).await?;
         let resolved = out.stdout.trim();
         if resolved.is_empty() {
@@ -616,6 +570,57 @@ sys.stdout.write(direct)
             .await?;
         Ok(())
     }
+}
+
+fn build_resolve_session_socket_cmd(dir: &str, session: &str) -> String {
+    let py = r#"import glob, hashlib, os, sqlite3, stat, sys
+sock_dir, name = sys.argv[1], sys.argv[2]
+direct = os.path.join(sock_dir, name)
+try:
+    if stat.S_ISSOCK(os.stat(direct).st_mode):
+        sys.stdout.write(direct)
+        sys.exit(0)
+except OSError:
+    pass
+home = os.path.expanduser("~")
+xdg = os.environ.get("XDG_CACHE_HOME") or os.path.join(home, ".cache")
+cache_dirs = [
+    os.path.join(xdg, "zellij", "contract_version_1"),
+    os.path.join(home, "Library", "Caches", "org.Zellij-Contributors.Zellij", "contract_version_1"),
+]
+h = hashlib.sha256(sock_dir.encode("utf-8")).hexdigest()[:12]
+seen = set()
+dbs = []
+for cdir in cache_dirs:
+    for cand in [
+        os.path.join(cdir, f"session_index-{h}.sqlite"),
+        os.path.join(cdir, "session_index.sqlite"),
+        *sorted(glob.glob(os.path.join(cdir, "session_index-*.sqlite"))),
+    ]:
+        if cand not in seen and os.path.isfile(cand):
+            seen.add(cand)
+            dbs.append(cand)
+for db in dbs:
+    try:
+        conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        row = conn.execute("SELECT id FROM sessions WHERE name = ? AND id IS NOT NULL", (name,)).fetchone()
+        conn.close()
+        if row and row[0]:
+            cand_sock = os.path.join(sock_dir, row[0])
+            if stat.S_ISSOCK(os.stat(cand_sock).st_mode):
+                sys.stdout.write(cand_sock)
+                sys.exit(0)
+    except Exception:
+        pass
+sys.stdout.write(direct)
+"#;
+    // Pass the python snippet as $3 so single quotes inside `py` never break `sh -c '...'`.
+    format!(
+        "sh -c 'direct=\"$1/$2\"; if [ -S \"$direct\" ]; then printf \"%s\" \"$direct\"; elif command -v python3 >/dev/null 2>&1; then python3 -c \"$3\" \"$1\" \"$2\"; else printf \"%s\" \"$direct\"; fi' _ {} {} {}",
+        shell_single_quote(dir),
+        shell_single_quote(session),
+        shell_single_quote(py),
+    )
 }
 
 fn shell_single_quote(s: &str) -> String {
@@ -793,6 +798,48 @@ mod tests {
         assert_eq!(sanitize_upload_filename("../../etc/passwd"), "passwd");
         assert_eq!(sanitize_upload_filename("my photo (1).png"), "my_photo__1_.png");
         assert_eq!(sanitize_upload_filename("..."), "upload.bin");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolve_session_socket_cmd_resolves_v046_2_sqlite_session_id() {
+        use std::os::unix::net::UnixListener;
+        use std::process::Command;
+
+        let tmp = std::env::temp_dir().join(format!("zjm-sock-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let sock_dir = tmp.join("sock/contract_version_1");
+        let cache_dir = tmp.join("cache/zellij/contract_version_1");
+        std::fs::create_dir_all(&sock_dir).unwrap();
+        std::fs::create_dir_all(&cache_dir).unwrap();
+
+        let sid = "0d0ab128a6bb";
+        let sock_file = sock_dir.join(sid);
+        let _listener = UnixListener::bind(&sock_file).unwrap();
+
+        let db_path = cache_dir.join("session_index-deadbeef1234.sqlite");
+        let init_status = Command::new("python3")
+            .arg("-c")
+            .arg("import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute('CREATE TABLE sessions (name TEXT PRIMARY KEY, id TEXT)'); c.execute('INSERT INTO sessions VALUES (?, ?)', ('qa-zj', sys.argv[2])); c.commit(); c.close()")
+            .arg(&db_path)
+            .arg(sid)
+            .status()
+            .expect("python3 available");
+        assert!(init_status.success());
+
+        let cmd = build_resolve_session_socket_cmd(sock_dir.to_str().unwrap(), "qa-zj");
+        let out = Command::new("sh")
+            .arg("-c")
+            .arg(&cmd)
+            .env("XDG_CACHE_HOME", tmp.join("cache"))
+            .output()
+            .expect("sh available");
+        assert!(out.status.success(), "stderr={}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout).trim(),
+            sock_file.to_str().unwrap()
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]
