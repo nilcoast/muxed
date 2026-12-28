@@ -11,7 +11,7 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  ZIG_VERSION: 0.17.1
+  ZIG_VERSION: 0.17.0
   ZELLIJ_VERSION: v0.46.2
 
 jobs:
@@ -31,6 +31,7 @@ jobs:
       - uses: mlugg/setup-zig@v2
         with:
           version: ${{ env.ZIG_VERSION }}
+          use-cache: false
 
       - uses: Swatinem/rust-cache@v2
 
@@ -72,6 +73,7 @@ jobs:
       - uses: mlugg/setup-zig@v2
         with:
           version: ${{ env.ZIG_VERSION }}
+          use-cache: false
 
       - uses: Swatinem/rust-cache@v2
 
