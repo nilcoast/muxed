@@ -1172,7 +1172,10 @@ impl ResilientDrive {
                 .is_some_and(|t| !t.other_focused_clients.is_empty());
             let desktop_size = active_tab
                 .filter(|t| !t.other_focused_clients.is_empty())
-                .map(|t| (t.viewport_cols, t.viewport_rows));
+                .map(|t| (t.display_cols.max(t.viewport_cols), t.display_rows.max(t.viewport_rows)));
+            if let Some(BackendSession::Zellij(zj)) = &mut self.drive {
+                let _ = zj.set_desktop_size(desktop_size);
+            }
             self.pending_events
                 .push_back(ResilientDriveEvent::LayoutChanged(SessionLayoutSnapshot {
                     tabs,

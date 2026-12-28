@@ -557,6 +557,7 @@ struct SessionWorkspaceView: View {
                                 pointSize: CGFloat(fontSize),
                                 isDarkMode: colorScheme == .dark,
                                 mouseDragMode: mouseDragMode,
+                                panResetKey: "\(activeTabPosition)-\(effectiveActivePaneId ?? 0)",
                                 pollGrid: { lastGen in handle.pollGrid(lastSeenGen: lastGen) },
                                 onGridGeometryChanged: { cols, rows in
                                     sendResizeIfNeeded(cols: cols, rows: rows)

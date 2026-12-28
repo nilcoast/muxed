@@ -161,8 +161,7 @@ pub async fn send_action(
     pane_id: u32,
     action: &PaneAction,
 ) -> Result<(), ActionError> {
-    let dir = ssh.resolve_socket_dir(sock_dir).await?;
-    let sock_path = format!("{dir}/{session}");
+    let sock_path = ssh.resolve_session_socket_path(sock_dir, session).await?;
     let (mut stream, _) = ssh.open_unix_socket(&sock_path).await?;
     let msg = to_action_msg(pane_id, action);
     wire::write_msg(&mut stream, &msg).await?;

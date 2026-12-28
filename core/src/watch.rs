@@ -78,8 +78,7 @@ impl WatchSession {
             }
         };
 
-        let dir = ssh.resolve_socket_dir(sock_dir).await?;
-        let sock_path = format!("{dir}/{session}");
+        let sock_path = ssh.resolve_session_socket_path(sock_dir, session).await?;
         let (mut stream, transport) = ssh.open_unix_socket(&sock_path).await?;
         let sub = ipc::subscribe_to_pane_renders(&[pane_id], ansi, scrollback);
         wire::write_msg(&mut stream, &sub).await?;

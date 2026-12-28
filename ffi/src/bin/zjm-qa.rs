@@ -691,6 +691,54 @@ async fn run_mux_qa(
                 ))
             })
             .await;
+
+        // 7b3. Keyboard `Ctrl+P d` new-pane down in portrait single-pane mode: verify new pane
+        //      renders cleanly from column 0 (no left-clipped row heads) and clean up.
+        report
+            .run_step(&format!("{tag}: Ctrl+P d new pane down renders unclipped from col 0"), || async {
+                let before_panes: std::collections::HashSet<u32> = handle
+                    .layout_snapshot()
+                    .map(|l| l.panes.iter().map(|p| p.id).collect())
+                    .unwrap_or_default();
+                handle.send_char("p".into(), 1); // Ctrl+P (Pane mode)
+                tokio::time::sleep(Duration::from_millis(80)).await;
+                handle.send_text("d".into()); // New pane down
+                tokio::time::sleep(Duration::from_millis(350)).await;
+                handle.refresh_layout();
+                let after_layout = wait_for_layout(&handle, Duration::from_secs(8), "Ctrl+P d pane created", |l| {
+                    l.panes.iter().any(|p| !before_panes.contains(&p.id))
+                })
+                .await?;
+                let new_pid = after_layout
+                    .panes
+                    .iter()
+                    .find(|p| !before_panes.contains(&p.id))
+                    .ok_or_else(|| anyhow!("new pane from Ctrl+P d missing"))?
+                    .id;
+                tokio::time::sleep(Duration::from_millis(250)).await;
+                handle.send_text("printf '\\n%s%s\\n' HEAD 0123456789_OK".into());
+                handle.send_special_key(FfiSpecialKey::Enter, 0);
+                let vp = wait_for_text(&handle, "HEAD0123456789_OK", Duration::from_secs(6)).await?;
+                let matched_line = vp
+                    .lines()
+                    .find(|line| line.contains("HEAD0123456789_OK"))
+                    .unwrap_or("");
+                if !matched_line.trim_start_matches(['│', '┃', ' ']).starts_with("HEAD0123456789_OK") {
+                    bail!(
+                        "Ctrl+P d new pane line unexpectedly shifted/clipped: {matched_line:?}\nfull:\n{vp}"
+                    );
+                }
+                handle.close_pane(new_pid);
+                wait_for_layout(&handle, Duration::from_secs(6), "close Ctrl+P d pane", |l| {
+                    !l.panes.iter().any(|p| p.id == new_pid)
+                })
+                .await?;
+                Ok(format!(
+                    "Ctrl+P d created pane {new_pid}, line={matched_line:?}, single_pane={} fit={}",
+                    after_layout.single_pane, after_layout.fit
+                ))
+            })
+            .await;
     }
 
     // 7c. Comprehensive key-input & paste verification:

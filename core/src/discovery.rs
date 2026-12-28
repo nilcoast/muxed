@@ -70,17 +70,35 @@ pub struct PaneEntry {
     pub cursor: Option<(u16, u16)>,
 }
 
-/// Parse `ls -1 <sock_dir>` output, excluding non-session sockets like `web_server_bus`.
+/// Parse `zellij list-sessions --no-formatting` or `ls -1 <sock_dir>` output into active
+/// Zellij sessions, excluding exited sessions and non-session sockets (`web_server_bus`, `.desk`).
 pub fn parse_session_list(stdout: &str) -> Vec<SessionEntry> {
     stdout
         .lines()
-        .map(str::trim)
-        .filter(|name| !name.is_empty() && *name != "web_server_bus")
-        .map(|name| SessionEntry {
-            name: name.to_owned(),
-            mux: MuxKind::Zellij,
-            window_count: None,
-            attached: false,
+        .filter_map(|raw| {
+            let line = raw.trim();
+            if line.is_empty()
+                || line.starts_with("No active zellij sessions")
+                || line.contains("(EXITED")
+            {
+                return None;
+            }
+            let name = line
+                .split_once(" [Created ")
+                .map(|(n, _)| n.trim())
+                .unwrap_or(line);
+            if name.is_empty()
+                || name == "web_server_bus"
+                || name.starts_with('.')
+            {
+                return None;
+            }
+            Some(SessionEntry {
+                name: name.to_owned(),
+                mux: MuxKind::Zellij,
+                window_count: None,
+                attached: false,
+            })
         })
         .collect()
 }
@@ -353,7 +371,11 @@ pub async fn list_sessions(
     sock_dir: Option<&str>,
 ) -> Result<Vec<SessionEntry>, DiscoveryError> {
     let dir = ssh.resolve_socket_dir(sock_dir).await?;
-    let cmd = format!("ls -1 {}", shell_quote(&dir));
+    let prefix = zellij_env_prefix(sock_dir);
+    let cmd = format!(
+        "sh -c 'if command -v zellij >/dev/null 2>&1; then {prefix}zellij list-sessions --no-formatting 2>/dev/null || true; else ls -1 \"$1\" 2>/dev/null || true; fi' _ {}",
+        shell_quote(&dir)
+    );
     let out = ssh.exec(&cmd).await?;
     if out.exit_status != 0 {
         return Err(DiscoveryError::CommandFailed {
@@ -371,17 +393,15 @@ pub async fn list_all_sessions(
 ) -> Result<Vec<SessionEntry>, DiscoveryError> {
     let cmd = if let Some(dir) = sock_dir {
         let trimmed = dir.trim_end_matches('/');
-        let sock_path = if trimmed.ends_with("/contract_version_1") {
-            trimmed.to_owned()
-        } else {
-            format!("{trimmed}/contract_version_1")
-        };
+        let base = trimmed.strip_suffix("/contract_version_1").unwrap_or(trimmed);
+        let sock_path = format!("{base}/contract_version_1");
         format!(
-            r##"sh -c 'printf "===ZELLIJ===\n"; ls -1 "$1" 2>/dev/null || true; printf "===TMUX===\n"; command -v tmux >/dev/null 2>&1 && tmux list-sessions -F "#{{session_name}}|||#{{session_windows}}|||#{{session_attached}}" 2>/dev/null || true' _ {}"##,
+            r##"sh -c 'printf "===ZELLIJ===\n"; if command -v zellij >/dev/null 2>&1; then ZELLIJ_SOCKET_DIR="$1" zellij list-sessions --no-formatting 2>/dev/null || true; else ls -1 "$2" 2>/dev/null || true; fi; printf "===TMUX===\n"; command -v tmux >/dev/null 2>&1 && tmux list-sessions -F "#{{session_name}}|||#{{session_windows}}|||#{{session_attached}}" 2>/dev/null || true' _ {} {}"##,
+            shell_quote(base),
             shell_quote(&sock_path)
         )
     } else {
-        r##"sh -c 'base="${ZELLIJ_SOCKET_DIR:-${XDG_RUNTIME_DIR:-/tmp/zellij-$(id -u)}/zellij}"; printf "===ZELLIJ===\n"; ls -1 "$base/contract_version_1" 2>/dev/null || true; printf "===TMUX===\n"; command -v tmux >/dev/null 2>&1 && tmux list-sessions -F "#{session_name}|||#{session_windows}|||#{session_attached}" 2>/dev/null || true'"##.to_owned()
+        r##"sh -c 'base="${ZELLIJ_SOCKET_DIR:-${XDG_RUNTIME_DIR:-/tmp/zellij-$(id -u)}/zellij}"; printf "===ZELLIJ===\n"; if command -v zellij >/dev/null 2>&1; then zellij list-sessions --no-formatting 2>/dev/null || true; else ls -1 "$base/contract_version_1" 2>/dev/null || true; fi; printf "===TMUX===\n"; command -v tmux >/dev/null 2>&1 && tmux list-sessions -F "#{session_name}|||#{session_windows}|||#{session_attached}" 2>/dev/null || true'"##.to_owned()
     };
     let out = ssh.exec(&cmd).await?;
     if out.exit_status != 0 {
@@ -596,8 +616,15 @@ mod tests {
     const SMALL_TABLE: &str = include_str!("fixtures/list_panes.txt");
 
     #[test]
-    fn session_list_drops_web_server_bus_and_blanks() {
-        let sessions = parse_session_list("personal\nweb_server_bus\n\nphone \n");
+    fn session_list_drops_web_server_bus_exited_and_blanks() {
+        let sessions = parse_session_list(
+            "personal [Created 3days ago] (current)\n\
+             old [Created 10days ago] (EXITED - attach to resurrect)\n\
+             web_server_bus\n\
+             .desk\n\
+             \n\
+             phone \n",
+        );
         let names: Vec<&str> = sessions.iter().map(|s| s.name.as_str()).collect();
         assert_eq!(names, vec!["personal", "phone"]);
     }

@@ -98,5 +98,5 @@ jobs:
           echo "GHOSTTY_SOURCE_DIR=$RUNNER_TEMP/ghostty/libghostty-vt-${GHOSTTY_VT_VERSION}" >> "$GITHUB_ENV"
           echo "GHOSTTY_ZIG_SYSTEM_DIR=$RUNNER_TEMP/ghostty/libghostty-vt-${GHOSTTY_VT_VERSION}-deps" >> "$GITHUB_ENV"
 
-      - name: Build XCFramework & unsigned Release archive
-        run: tools/release-testflight.sh --unsigned
+      - name: Build XCFramework & unsigned iOS archive
+        run: PROFILE=debug tools/release-testflight.sh --unsigned

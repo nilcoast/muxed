@@ -440,6 +440,71 @@ impl SshClient {
             .await
             .cloned()
     }
+    /// Resolve the remote Unix socket path for `session`.
+    /// Supports both legacy Zellij (`<= 0.46.0`, socket named `<dir>/<session>`) and upstream
+    /// Zellij `0.46.1+` (`session_index*.sqlite` mapping `name -> 12-hex-char id` -> `<dir>/<id>`).
+    pub async fn resolve_session_socket_path(
+        &self,
+        explicit_dir: Option<&str>,
+        session: &str,
+    ) -> Result<String, SshError> {
+        let dir = self.resolve_socket_dir(explicit_dir).await?;
+        let py = r#"import glob, hashlib, os, sqlite3, stat, sys
+sock_dir, name = sys.argv[1], sys.argv[2]
+direct = os.path.join(sock_dir, name)
+try:
+    if stat.S_ISSOCK(os.stat(direct).st_mode):
+        sys.stdout.write(direct)
+        sys.exit(0)
+except OSError:
+    pass
+home = os.path.expanduser("~")
+xdg = os.environ.get("XDG_CACHE_HOME") or os.path.join(home, ".cache")
+cache_dirs = [
+    os.path.join(xdg, "zellij", "contract_version_1"),
+    os.path.join(home, "Library", "Caches", "org.Zellij-Contributors.Zellij", "contract_version_1"),
+]
+h = hashlib.sha256(sock_dir.encode("utf-8")).hexdigest()[:12]
+seen = set()
+dbs = []
+for cdir in cache_dirs:
+    for cand in [
+        os.path.join(cdir, f"session_index-{h}.sqlite"),
+        os.path.join(cdir, "session_index.sqlite"),
+        *sorted(glob.glob(os.path.join(cdir, "session_index-*.sqlite"))),
+    ]:
+        if cand not in seen and os.path.isfile(cand):
+            seen.add(cand)
+            dbs.append(cand)
+for db in dbs:
+    try:
+        conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        row = conn.execute("SELECT id FROM sessions WHERE name = ? AND id IS NOT NULL", (name,)).fetchone()
+        conn.close()
+        if row and row[0]:
+            cand_sock = os.path.join(sock_dir, row[0])
+            if stat.S_ISSOCK(os.stat(cand_sock).st_mode):
+                sys.stdout.write(cand_sock)
+                sys.exit(0)
+    except Exception:
+        pass
+sys.stdout.write(direct)
+"#;
+        let cmd = format!(
+            "sh -c 'direct=\"$1/$2\"; if [ -S \"$direct\" ]; then printf \"%s\" \"$direct\"; elif command -v python3 >/dev/null 2>&1; then python3 -c {} \"$1\" \"$2\"; else printf \"%s\" \"$direct\"; fi' _ {} {}",
+            shell_single_quote(py),
+            shell_single_quote(&dir),
+            shell_single_quote(session),
+        );
+        let out = self.exec(&cmd).await?;
+        let resolved = out.stdout.trim();
+        if resolved.is_empty() {
+            Ok(format!("{dir}/{session}"))
+        } else {
+            Ok(resolved.to_owned())
+        }
+    }
+
     /// Probe and cache the remote `zellij --version` semantic version tuple `(major, minor, patch)`.
     /// Used to enable Zellij 0.45+ mobile RPC extensions (`SetMobileRenderPreferences`,
     /// `FocusGuestSession`) while remaining cleanly compatible with stock Zellij 0.43/0.44 servers.

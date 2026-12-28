@@ -109,6 +109,8 @@ pub struct DriveSession {
     frame_reader: wire::FrameReader,
     transport: StreamTransport,
     term: TerminalActor,
+    term_size: (u16, u16),
+    last_desktop_size: Option<(u16, u16)>,
     opts: DriveOpts,
     sent_post_attach_prefs: bool,
     has_emitted_frame: bool,
@@ -123,13 +125,12 @@ impl DriveSession {
         session: &str,
         opts: DriveOpts,
     ) -> Result<Self, DriveError> {
-        let (dir, zj_ver) = tokio::join!(
-            ssh.resolve_socket_dir(sock_dir),
+        let (sock_path, zj_ver) = tokio::join!(
+            ssh.resolve_session_socket_path(sock_dir, session),
             ssh.remote_zellij_version()
         );
-        let dir = dir?;
+        let sock_path = sock_path?;
         let supports_mobile_extensions = zj_ver.is_none_or(|(maj, min, _)| maj > 0 || min >= 45);
-        let sock_path = format!("{dir}/{session}");
         let (mut stream, transport) = ssh.open_unix_socket(&sock_path).await?;
 
         let attach = ipc::attach_client(
@@ -151,11 +152,14 @@ impl DriveSession {
         );
 
         let term = TerminalActor::spawn(opts.cols, opts.rows)?;
+        let term_size = (opts.cols, opts.rows);
         Ok(Self {
             stream,
             frame_reader: wire::FrameReader::new(),
             transport,
             term,
+            term_size,
+            last_desktop_size: None,
             opts,
             sent_post_attach_prefs: false,
             has_emitted_frame: false,
@@ -166,8 +170,30 @@ impl DriveSession {
         self.transport
     }
 
+    pub fn set_desktop_size(&mut self, desktop_size: Option<(u16, u16)>) -> Result<(), DriveError> {
+        if let Some((dw, dh)) = desktop_size {
+            if dw > 0 && dh > 0 {
+                self.last_desktop_size = Some((dw, dh));
+            }
+        }
+        self.sync_term_size()
+    }
+
     pub fn size(&self) -> (u16, u16) {
         (self.opts.cols, self.opts.rows)
+    }
+
+    fn sync_term_size(&mut self) -> Result<(), DriveError> {
+        let target = desired_term_size(
+            self.opts.fit,
+            (self.opts.cols, self.opts.rows),
+            self.last_desktop_size,
+        );
+        if target != self.term_size {
+            self.term.resize(target.0, target.1)?;
+            self.term_size = target;
+        }
+        Ok(())
     }
 
     pub async fn resize(&mut self, cols: u16, rows: u16) -> Result<(), DriveError> {
@@ -175,12 +201,14 @@ impl DriveSession {
         let rows = rows.max(1);
         self.opts.cols = cols;
         self.opts.rows = rows;
-        self.term.resize(cols, rows)?;
-        wire::write_msg(
-            &mut self.stream,
-            &ipc::terminal_resize(u32::from(cols), u32::from(rows)),
-        )
-        .await?;
+        self.sync_term_size()?;
+        if self.opts.fit {
+            wire::write_msg(
+                &mut self.stream,
+                &ipc::terminal_resize(u32::from(cols), u32::from(rows)),
+            )
+            .await?;
+        }
         Ok(())
     }
 
@@ -254,8 +282,8 @@ impl DriveSession {
         let single_changed = self.opts.single_pane != single_pane;
         self.opts.single_pane = single_pane;
         self.opts.fit = fit;
+        self.sync_term_size()?;
         if fit {
-            self.term.resize(self.opts.cols, self.opts.rows)?;
             wire::write_msg(
                 &mut self.stream,
                 &ipc::terminal_resize(u32::from(self.opts.cols), u32::from(self.opts.rows)),
@@ -675,6 +703,14 @@ impl DriveSession {
                         .desktop_size
                         .as_ref()
                         .map(|s| (s.cols as u16, s.rows as u16));
+                    self.opts.single_pane = single_pane;
+                    self.opts.fit = fit;
+                    if let Some((dw, dh)) = desktop_size {
+                        if dw > 0 && dh > 0 {
+                            self.last_desktop_size = Some((dw, dh));
+                        }
+                    }
+                    self.sync_term_size()?;
                     return Ok(DriveEvent::LayoutChanged(SessionLayoutSnapshot {
                         tabs,
                         panes,
@@ -707,6 +743,21 @@ impl DriveSession {
     }
 }
 
+fn desired_term_size(
+    fit: bool,
+    phone_size: (u16, u16),
+    desktop_size: Option<(u16, u16)>,
+) -> (u16, u16) {
+    if !fit {
+        if let Some((dw, dh)) = desktop_size {
+            if dw > 0 && dh > 0 {
+                return (dw, dh);
+            }
+        }
+    }
+    (phone_size.0.max(1), phone_size.1.max(1))
+}
+
 fn scroll_wheel_position(cols: u16, rows: u16, col: Option<u16>, row: Option<u16>) -> Position {
     Position {
         line: i32::from(row.unwrap_or(rows / 2)),
@@ -728,6 +779,13 @@ fn is_non_fatal_action_log_error(msg: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desired_term_size_tracks_desktop_geometry_when_fit_is_disabled() {
+        assert_eq!(desired_term_size(true, (48, 20), Some((160, 50))), (48, 20));
+        assert_eq!(desired_term_size(false, (48, 20), Some((160, 50))), (160, 50));
+        assert_eq!(desired_term_size(false, (48, 20), None), (48, 20));
+    }
 
     #[test]
     fn scroll_wheel_position_uses_explicit_cell_or_viewport_center() {

@@ -90,8 +90,8 @@ if [ "${UNSIGNED}" -eq 0 ]; then
     fi
 fi
 
-echo "==> [1/4] Building Rust iOS XCFramework (release)..."
-PROFILE=release "${REPO_ROOT}/tools/build-ios-ffi.sh"
+echo "==> [1/4] Building Rust iOS XCFramework (${PROFILE:-release})..."
+PROFILE="${PROFILE:-release}" "${REPO_ROOT}/tools/build-ios-ffi.sh"
 
 echo "==> [2/4] Generating Muxed.xcodeproj (version=${MARKETING_VERSION}, build=${BUILD_NUMBER}, team=${TEAM_ID})..."
 cd "${IOS_DIR}"
@@ -137,7 +137,7 @@ xcodebuild \
     CURRENT_PROJECT_VERSION="${BUILD_NUMBER}" \
     DEVELOPMENT_TEAM="${TEAM_ID}" \
     "${SIGN_FLAGS[@]}" \
-    "${AUTH_FLAGS[@]}" \
+    ${AUTH_FLAGS[@]+"${AUTH_FLAGS[@]}"} \
     archive
 
 if [ "${UNSIGNED}" -eq 1 ]; then
@@ -198,7 +198,7 @@ xcodebuild \
     -archivePath "${ARCHIVE_PATH}" \
     -exportOptionsPlist "${OUT_DIR}/ExportOptions.plist" \
     -exportPath "${EXPORT_DIR}" \
-    "${AUTH_FLAGS[@]}"
+    ${AUTH_FLAGS[@]+"${AUTH_FLAGS[@]}"}
 
 IPA_PATH="$(find "${EXPORT_DIR}" -maxdepth 1 -name '*.ipa' | head -1)"
 echo "==> Exported IPA: ${IPA_PATH}"

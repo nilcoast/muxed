@@ -457,6 +457,8 @@ struct MetalTerminalView: UIViewRepresentable {
     let pointSize: CGFloat
     let isDarkMode: Bool
     var mouseDragMode: Bool = false
+    /// Changing this key (e.g. on pane/tab switch or new pane) resets horizontal/vertical pan offset to origin.
+    var panResetKey: String = ""
     let pollGrid: (UInt64) -> GridBuffer?
     let onGridGeometryChanged: ((UInt16, UInt16) -> Void)?
     var onFontSizeChanged: ((CGFloat) -> Void)? = nil
@@ -495,6 +497,7 @@ struct MetalTerminalView: UIViewRepresentable {
         }
         context.coordinator.renderer = renderer
         context.coordinator.mouseDragMode = mouseDragMode
+        context.coordinator.lastPanResetKey = panResetKey
         context.coordinator.onFontSizeChanged = onFontSizeChanged
         context.coordinator.onZoomScaleChanged = onZoomScaleChanged
         context.coordinator.onTap = onTap
@@ -555,6 +558,10 @@ struct MetalTerminalView: UIViewRepresentable {
         if renderer.allowPanZoom != allowPanZoom {
             renderer.allowPanZoom = allowPanZoom
         }
+        if context.coordinator.lastPanResetKey != panResetKey {
+            context.coordinator.lastPanResetKey = panResetKey
+            renderer.scrollOffsetPx = .zero
+        }
         renderer.updateAppearance(isDark: isDarkMode)
         context.coordinator.panGesture?.isEnabled = true
         context.coordinator.mouseDragMode = mouseDragMode
@@ -587,6 +594,7 @@ struct MetalTerminalView: UIViewRepresentable {
         var longPressGesture: UILongPressGestureRecognizer?
         var editMenuInteraction: UIEditMenuInteraction?
         var mouseDragMode: Bool = false
+        var lastPanResetKey: String = ""
         var onFontSizeChanged: ((CGFloat) -> Void)?
         var onZoomScaleChanged: ((Float) -> Void)?
         var onTap: (() -> Void)?
