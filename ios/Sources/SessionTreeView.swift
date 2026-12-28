@@ -418,6 +418,7 @@ struct VerticalTabsSheet: View {
                                         Spacer()
                                     }
                                 }
+                                .tint(.primary)
                             } else {
                                 ForEach(tabPanes, id: \.id) { pane in
                                     paneRow(pane, in: tab, siblingCount: tabPanes.count)
@@ -459,6 +460,7 @@ struct VerticalTabsSheet: View {
                     Text(summaryLabel)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: true, vertical: false)
 
                     Spacer()
 
@@ -575,6 +577,7 @@ struct VerticalTabsSheet: View {
             }
             .contentShape(Rectangle())
         }
+        .tint(.primary)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if siblingCount > 1 || tabs.count > 1 {
                 Button(role: .destructive) {
@@ -621,7 +624,7 @@ struct VerticalTabsSheet: View {
     private func activeCheckmark(_ active: Bool) -> some View {
         Image(systemName: "checkmark")
             .font(.footnote.weight(.semibold))
-            .foregroundStyle(.tint)
+            .foregroundStyle(Color.accentColor)
             .opacity(active ? 1 : 0)
             .frame(width: 14)
     }
