@@ -3,23 +3,24 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>muxed privacy</title>
+  <title>Privacy — Muxed</title>
   <meta name="description" content="Privacy policy for Muxed iOS SSH client.">
-  <link rel="stylesheet" href="muxed-v3.css">
+  <link rel="stylesheet" href="muxed-v4.css">
 </head>
 <body>
   <header>
     <a href="./">muxed.nilcoast.com</a>
     <nav aria-label="Primary">
-      <a href="./">muxed(1)</a>
-      <a href="support.html">support</a>
       <a href="https://github.com/nilcoast/muxed">github</a>
+      <a href="support.html">support</a>
+      <a href="privacy.html">privacy</a>
+      <a href="https://nilcoast.com">nilcoast</a>
     </nav>
   </header>
 
   <main>
-    <section>
-      <h1>privacy</h1>
+    <section class="intro">
+      <h1>Privacy</h1>
       <p>
         Muxed collects nothing. It has no account, relay, or telemetry— traffic
         goes straight from your phone to the SSH hosts you configure.
@@ -27,7 +28,7 @@
     </section>
 
     <section>
-      <h2>ON DEVICE</h2>
+      <h2>On device</h2>
       <ul>
         <li>Saved hosts and last-visited session/tab/pane positions stay in iOS <code>UserDefaults</code>.</li>
         <li>Generated Ed25519 device keys, imported SSH keys, passwords, and TOFU host fingerprints stay in the iOS Keychain.</li>
@@ -35,7 +36,7 @@
     </section>
 
     <section>
-      <h2>CAMERA &amp; PHOTOS</h2>
+      <h2>Camera &amp; photos</h2>
       <p>
         Only requested if you attach an image in a session. Files go straight
         to your configured host over SSH.
@@ -43,14 +44,14 @@
     </section>
 
     <section>
-      <h2>CONTACT</h2>
+      <h2>Contact</h2>
       <p><a href="mailto:erik@nilcoast.com">erik@nilcoast.com</a></p>
     </section>
   </main>
 
   <footer>
-    <span><a href="./">muxed.nilcoast.com</a></span>
-    <span><a href="https://github.com/nilcoast/muxed">github</a></span>
+    <span>MIT · nilcoast</span>
+    <a href="mailto:erik@nilcoast.com">erik@nilcoast.com</a>
   </footer>
 </body>
 </html>

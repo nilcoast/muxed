@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>muxed(1)</title>
+  <title>Muxed</title>
   <meta name="description" content="iOS SSH client for existing zellij and tmux sessions. No host daemon.">
-  <link rel="stylesheet" href="muxed-v3.css">
+  <link rel="stylesheet" href="muxed-v4.css">
 </head>
 <body>
   <header>
@@ -19,12 +19,12 @@
   </header>
 
   <main>
-    <section>
-      <h1>muxed(1)</h1>
+    <section class="intro">
+      <h1>Muxed</h1>
       <p>
         iOS SSH client for existing
         <a href="https://zellij.dev">zellij</a> and
-        <a href="https://github.com/tmux/tmux">tmux</a> sessions.
+        <a href="https://github.com/tmux/tmux">tmux</a> sessions. No host daemon.
       </p>
       <p>
         <a href="mailto:erik@nilcoast.com?subject=Muxed%20TestFlight">TestFlight invite</a>
@@ -35,56 +35,35 @@
       </p>
     </section>
 
-    <section>
-      <h2>DEMO</h2>
-      <div class="demo">
-        <video autoplay loop muted playsinline controls poster="img/workspace-dark.png?v=2">
-          <source src="img/demo-v4.mp4" type="video/mp4">
-        </video>
-        <div class="demo-notes">
-          <pre><code>iPhone (Metal + libghostty-vt + russh)
-  |  SSH direct-streamlocal (no daemon)
+    <section class="demo">
+      <video autoplay loop muted playsinline controls poster="img/workspace-dark.png?v=2">
+        <source src="img/demo-v4.mp4" type="video/mp4">
+      </video>
+      <div class="demo-notes">
+        <pre><code>iPhone (Metal + libghostty-vt + russh)
+  |  SSH direct-streamlocal
   v
-your box: zellij socket  or  tmux -C</code></pre>
-          <p>
-            Speaks zellij protobuf IPC (0.45+) and <code>tmux -C</code> over
-            SSH. Tabs, panes, scrollback, and phone-width reflow are native— no
-            host daemon, no prefix chords.
-          </p>
-          <p>
-            Runs whatever is in the pane (shell, editor, TUI, agent). Native iOS
-            keyboard (swipe, autocorrect, dictation), an <code>$EDITOR</code>
-            scratchpad, OSC 52 clipboard, and image upload/preview over SSH.
-          </p>
-          <p>
-            MIT source if you want to build and sideload it; $4.99 once on the
-            App Store to cover Apple Developer fees. iPhone (iOS 18+) first;
-            iPad and Android next.
-          </p>
-        </div>
+your box: zellij socket or tmux -C</code></pre>
+        <p>
+          Speaks zellij protobuf IPC (0.45+) and <code>tmux -C</code> over SSH.
+          Tabs, panes, scrollback, and phone-width reflow are native— no host
+          daemon, no prefix chords.
+        </p>
+        <p>
+          Runs whatever is in the pane (shell, editor, TUI, agent). Native iOS
+          keyboard (swipe, autocorrect, dictation), an <code>$EDITOR</code>
+          scratchpad, OSC 52 clipboard, and image upload/preview over SSH.
+        </p>
+        <p>
+          MIT source if you want to build and sideload it; $4.99 once on the
+          App Store to cover Apple Developer fees. iPhone (iOS 18+) first;
+          iPad and Android next.
+        </p>
       </div>
     </section>
 
     <section>
-      <h2>SCREENS</h2>
-      <div class="screens">
-        <figure>
-          <img src="img/workspace-dark.png?v=2" alt="Muxed live terminal workspace and accessory bar" loading="lazy">
-          <figcaption>workspace</figcaption>
-        </figure>
-        <figure>
-          <img src="img/vertical-tabs-dark.png?v=2" alt="Muxed vertical tab and pane switcher" loading="lazy">
-          <figcaption>vertical tabs</figcaption>
-        </figure>
-        <figure>
-          <img src="img/hosts-dark.png?v=2" alt="Muxed host list" loading="lazy">
-          <figcaption>hosts</figcaption>
-        </figure>
-      </div>
-    </section>
-
-    <section>
-      <h2>BUILT ON</h2>
+      <h2>Built on</h2>
       <ul>
         <li><a href="https://github.com/ghostty-org/ghostty">libghostty-vt</a> -- VT state machine (MIT)</li>
         <li><a href="https://github.com/zellij-org/zellij">zellij</a> -- protobuf IPC over the session Unix socket (MIT)</li>
@@ -94,21 +73,11 @@ your box: zellij socket  or  tmux -C</code></pre>
         <li><a href="https://www.nerdfonts.com">Symbols Nerd Font Mono</a> -- fallback glyphs (MIT)</li>
       </ul>
     </section>
-
-    <section>
-      <h2>SEE ALSO</h2>
-      <p>
-        <a href="https://github.com/nilcoast/muxed">github.com/nilcoast/muxed</a>,
-        <a href="support.html">support</a>,
-        <a href="privacy.html">privacy</a>,
-        <a href="mailto:erik@nilcoast.com">erik@nilcoast.com</a>
-      </p>
-    </section>
   </main>
 
   <footer>
     <span>MIT · nilcoast</span>
-    <span>muxed(1)</span>
+    <a href="mailto:erik@nilcoast.com">erik@nilcoast.com</a>
   </footer>
 </body>
 </html>
