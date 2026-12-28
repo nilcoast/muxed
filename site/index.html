@@ -21,11 +21,11 @@
   <main>
     <section>
       <h1>NAME</h1>
-      <p>muxed — iOS SSH client for existing zellij and tmux sessions</p>
+      <p>muxed — iOS SSH client for existing <a href="https://zellij.dev">zellij</a> and <a href="https://github.com/tmux/tmux">tmux</a> sessions</p>
     </section>
 
     <section>
-      <h2>SYNOPSIS</h2>
+      <h2>LINKS</h2>
       <p>
         <a href="mailto:erik@nilcoast.com?subject=Muxed%20TestFlight">TestFlight invite</a>
         &nbsp;·&nbsp;
@@ -38,14 +38,14 @@
     <section>
       <h2>DESCRIPTION</h2>
       <p>
-        iOS SSH client for existing zellij and tmux sessions. No host server or
-        daemon— it connects over SSH to the session socket
-        (<code>direct-streamlocal</code> for zellij, <code>tmux -C</code> for
-        tmux) and renders with <code>libghostty-vt</code> over Metal.
+        No host server or daemon— connects over SSH to the session socket
+        (<code>direct-streamlocal</code> for zellij 0.45+, <code>tmux -C</code>
+        for tmux) and renders with
+        <a href="https://ghostty.org">libghostty-vt</a> over Metal.
       </p>
       <p>
-        Works with whatever runs inside the pane (shell, editor, TUI, coding
-        agent).
+        Works with whatever runs inside the pane (shell, editor, TUI, agent).
+        Requires iOS 18+ and SSH access over Tailscale, LAN, or public SSH.
       </p>
     </section>
 
@@ -68,64 +68,15 @@
     </section>
 
     <section>
-      <h2>IMPLEMENTATION</h2>
-      <dl>
-        <dt>zellij</dt>
-        <dd>
-          SSH <code>direct-streamlocal</code> (with <code>socat</code>/<code>nc</code>
-          fallback) straight into the session Unix socket via protobuf IPC.
-        </dd>
-
-        <dt>tmux</dt>
-        <dd>
-          Streams <code>tmux -C</code> control mode over SSH exec.
-        </dd>
-
-        <dt>render</dt>
-        <dd>
-          Rust core (<code>zjm-core</code>) runs <code>libghostty-vt</code> for
-          VT state and passes packed cell buffers over UniFFI to a Metal
-          instanced grid and CoreText glyph atlas.
-        </dd>
-
-        <dt>input</dt>
-        <dd>
-          Synchronized <code>UITextInput</code> shadow buffer (swipe typing,
-          autocorrect, dictation, spacebar trackpad), accessory key bar,
-          <code>$EDITOR</code> multiline scratchpad, OSC 52 clipboard, photo
-          and clipboard image upload over SSH.
-        </dd>
-
-        <dt>tabs</dt>
-        <dd>
-          Vertical tab/pane sheet plus horizontal title-bar swipe. No
-          horizontal tab strip taking portrait rows.
-        </dd>
-      </dl>
-    </section>
-
-    <section>
-      <h2>REQUIREMENTS</h2>
+      <h2>BUILT ON</h2>
       <ul>
-        <li>iOS 18+</li>
-        <li>SSH over Tailscale, LAN, or public SSH (Ed25519 device key, imported key, or password)</li>
-        <li>Host running <code>zellij</code> (0.45+) or <code>tmux</code></li>
+        <li><a href="https://github.com/ghostty-org/ghostty">libghostty-vt</a> — VT terminal state machine (MIT)</li>
+        <li><a href="https://github.com/zellij-org/zellij">zellij</a> — protobuf session IPC over Unix socket (MIT)</li>
+        <li><a href="https://github.com/tmux/tmux">tmux</a> — <code>-C</code> control mode over SSH exec (ISC)</li>
+        <li><a href="https://github.com/Eugeny/russh">russh</a> — pure-Rust SSH client (Apache-2.0 / MIT)</li>
+        <li><a href="https://mozilla.github.io/uniffi-rs/">UniFFI</a> — Rust-to-Swift FFI bindings (MPL-2.0)</li>
+        <li><a href="https://www.nerdfonts.com">Symbols Nerd Font Mono</a> — fallback dev/TUI glyphs (MIT)</li>
       </ul>
-    </section>
-
-    <section>
-      <h2>SETUP</h2>
-      <p>
-        Muxed creates a per-device Ed25519 key in the iOS Keychain. Copy the
-        command from Settings &gt; Device SSH Key and run it on your host:
-      </p>
-      <pre><code>mkdir -p ~/.ssh &amp;&amp; chmod 700 ~/.ssh
-echo 'ssh-ed25519 ... muxed@ios' &gt;&gt; ~/.ssh/authorized_keys
-chmod 600 ~/.ssh/authorized_keys</code></pre>
-      <p>
-        Bare hostnames race Tailscale MagicDNS and <code>.local</code> mDNS.
-        Host keys are pinned TOFU in Keychain.
-      </p>
     </section>
 
     <section>
@@ -140,7 +91,7 @@ chmod 600 ~/.ssh/authorized_keys</code></pre>
   </main>
 
   <footer>
-    <span>nilcoast</span>
+    <span>MIT · nilcoast</span>
     <span>MUXED(1)</span>
   </footer>
 </body>
