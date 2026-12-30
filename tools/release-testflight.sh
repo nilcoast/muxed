@@ -31,7 +31,7 @@ if [ "$(uname -s)" != "Darwin" ]; then
         --exclude 'ios/Generated/' \
         "${REPO_ROOT}/" "${MAC_HOST}:${MAC_PATH}/" >/dev/null
 
-    REMOTE_ENV="DEVELOPMENT_TEAM='${TEAM_ID}' MARKETING_VERSION='${MARKETING_VERSION}' BUILD_NUMBER='${BUILD_NUMBER}' ASC_APP_ID='${ASC_APP_ID}'"
+    REMOTE_ENV="DEVELOPMENT_TEAM='${TEAM_ID}' MARKETING_VERSION='${MARKETING_VERSION}' BUILD_NUMBER='${BUILD_NUMBER}' ASC_APP_ID='${ASC_APP_ID}' SKIP_FFI='${SKIP_FFI:-0}'"
     if [ -n "${ASC_KEY_ID:-}" ]; then REMOTE_ENV="${REMOTE_ENV} ASC_KEY_ID='${ASC_KEY_ID}'"; fi
     if [ -n "${ASC_ISSUER_ID:-}" ]; then REMOTE_ENV="${REMOTE_ENV} ASC_ISSUER_ID='${ASC_ISSUER_ID}'"; fi
     if [ -n "${ASC_KEY_PATH:-}" ]; then REMOTE_ENV="${REMOTE_ENV} ASC_KEY_PATH='${ASC_KEY_PATH}'"; fi
@@ -47,7 +47,7 @@ if [ "$(uname -s)" != "Darwin" ]; then
 
     SSH_BIN="/usr/bin/ssh"
     [ -x "$SSH_BIN" ] || SSH_BIN="ssh"
-    exec "$SSH_BIN" "${MAC_HOST}" "cd ${MAC_PATH} && ${REMOTE_ENV} tools/release-testflight.sh${REMOTE_ARGS}"
+    exec "$SSH_BIN" "${MAC_HOST}" "caffeinate -ims sh -c \"cd ${MAC_PATH} && ${REMOTE_ENV} tools/release-testflight.sh${REMOTE_ARGS}\""
 fi
 
 # ---- macOS builder execution ----
@@ -90,8 +90,12 @@ if [ "${UNSIGNED}" -eq 0 ]; then
     fi
 fi
 
-echo "==> [1/4] Building Rust iOS XCFramework (${PROFILE:-release})..."
-PROFILE="${PROFILE:-release}" "${REPO_ROOT}/tools/build-ios-ffi.sh"
+if [ "${SKIP_FFI:-0}" = "1" ] && [ -d "${IOS_DIR}/Frameworks/ZjmFfi.xcframework" ]; then
+    echo "==> [1/4] Reusing existing ZjmFfi.xcframework (SKIP_FFI=1)..."
+else
+    echo "==> [1/4] Building Rust iOS XCFramework (${PROFILE:-release})..."
+    PROFILE="${PROFILE:-release}" "${REPO_ROOT}/tools/build-ios-ffi.sh"
+fi
 
 echo "==> [2/4] Generating Muxed.xcodeproj (version=${MARKETING_VERSION}, build=${BUILD_NUMBER}, team=${TEAM_ID})..."
 cd "${IOS_DIR}"
