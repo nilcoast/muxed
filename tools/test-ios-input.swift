@@ -573,5 +573,56 @@ do {
           "ascii=\(atlas.asciiCalls), grapheme=\(atlas.graphemeCalls), glyphs=\(glyphs.count)")
 }
 
+// TerminalResizeCoordinator regression tests (keyboard bounce, sheet suspend, mismatch self-heal)
+do {
+    let kbdUp = TerminalGridSize(cols: 48, rows: 24)
+    let kbdDown = TerminalGridSize(cols: 48, rows: 43)
+
+    // 1. Transient 48x24 -> 48x43 -> 48x24 within debounce window MUST cancel pending timer
+    var rc = TerminalResizeCoordinator(debounceSeconds: 0.06, reconcileCooldownSeconds: 0.35, maxReconcileAttempts: 4)
+    let a0 = rc.noteViewport(kbdUp, immediate: false, now: 1.00)
+    check("first viewport size emits immediately", a0 == .emitNow(kbdUp), "got \(a0)")
+
+    let a1 = rc.noteViewport(kbdDown, immediate: false, now: 1.01)
+    guard case .schedule(let gen1, _) = a1 else {
+        check("transient expand schedules debounced resize", false, "got \(a1)")
+        exit(1)
+    }
+    let a2 = rc.noteViewport(kbdUp, immediate: false, now: 1.03)
+    check("returning to lastEmitted cancels pending stale resize", a2 == .cancelPending, "got \(a2)")
+    let staleFire = rc.fireScheduled(generation: gen1, now: 1.08)
+    check("stale timer generation cannot overwrite live keyboard-up size",
+          staleFire == nil && rc.lastEmitted == kbdUp,
+          "staleFire=\(String(describing: staleFire)), lastEmitted=\(String(describing: rc.lastEmitted))")
+
+    // 2. VerticalTabsSheet suspend suppresses 48x43 thrash while keyboard hides behind sheet
+    let s1 = rc.setSuspended(true, now: 2.00)
+    check("suspending without pending is no-op", s1 == .none, "got \(s1)")
+    let s2 = rc.noteViewport(kbdDown, immediate: false, now: 2.01)
+    check("full-height layout while suspended does not emit or schedule", s2 == .none, "got \(s2)")
+    let s3 = rc.setSuspended(false, now: 2.50)
+    guard case .schedule(let gen2, _) = s3 else {
+        check("unsuspending schedules debounced sync", false, "got \(s3)")
+        exit(1)
+    }
+    // Keyboard slides back up before debounce expires -> cancels pending 48x43
+    let s4 = rc.noteViewport(kbdUp, immediate: false, now: 2.52)
+    check("keyboard returning after sheet dismiss cancels 48x43 sync", s4 == .cancelPending, "got \(s4)")
+    check("sheet-dismiss timer no longer fires stale 48x43",
+          rc.fireScheduled(generation: gen2, now: 2.60) == nil && rc.lastEmitted == kbdUp,
+          "lastEmitted=\(String(describing: rc.lastEmitted))")
+
+    // 3. Self-healing reconciliation re-emits viewport size if server grid disagrees (e.g. 48x43 vs 48x24)
+    let rTooSoon = rc.reconcile(grid: kbdDown, viewport: kbdUp, fitEnabled: true, now: 1.10)
+    check("reconcile respects cooldown right after emit", rTooSoon == nil, "got \(String(describing: rTooSoon))")
+    let rFitOff = rc.reconcile(grid: kbdDown, viewport: kbdUp, fitEnabled: false, now: 2.00)
+    check("reconcile stays quiet when fit is disabled", rFitOff == nil, "got \(String(describing: rFitOff))")
+    let rHeal = rc.reconcile(grid: kbdDown, viewport: kbdUp, fitEnabled: true, now: 2.00)
+    check("reconcile re-emits live 48x24 when grid stays stuck at 48x43",
+          rHeal == kbdUp, "got \(String(describing: rHeal))")
+    let rMatched = rc.reconcile(grid: kbdUp, viewport: kbdUp, fitEnabled: true, now: 2.50)
+    check("reconcile stops once grid matches viewport", rMatched == nil, "got \(String(describing: rMatched))")
+}
+
 print("\n=== Swift Input Suite: \(passed) passed, \(failed) failed ===")
 if failed > 0 { exit(1) }

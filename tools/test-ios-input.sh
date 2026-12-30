@@ -9,6 +9,7 @@ cat "${REPO_ROOT}/ios/Sources/TerminalTextBuffer.swift" \
     "${REPO_ROOT}/ios/Sources/SessionLocationStore.swift" \
     "${REPO_ROOT}/ios/Sources/TerminalTrackpad.swift" \
     "${REPO_ROOT}/ios/Sources/GridInstanceBuilder.swift" \
+    "${REPO_ROOT}/ios/Sources/TerminalResizeCoordinator.swift" \
     "${REPO_ROOT}/tools/test-ios-input.swift" > "$TMP_SWIFT"
 # Remove duplicate `import Foundation` from concatenated script (portable across GNU & BSD)
 awk 'NR == 1 || $0 != "import Foundation"' "$TMP_SWIFT" > "${TMP_SWIFT}.clean"

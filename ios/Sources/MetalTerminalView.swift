@@ -30,9 +30,12 @@ final class ResizeNotifyingMTKView: MTKView {
         super.layoutSubviews()
         let scale = max(contentScaleFactor, UIScreen.main.scale)
         let target = CGSize(width: floor(bounds.width * scale), height: floor(bounds.height * scale))
-        if target.width > 0, target.height > 0, target != lastNotifiedSize {
-            lastNotifiedSize = target
+        guard target.width > 0, target.height > 0 else { return }
+        if drawableSize != target {
             drawableSize = target
+        }
+        if target != lastNotifiedSize {
+            lastNotifiedSize = target
             onLayoutDrawableSize?(target)
         }
     }
@@ -71,9 +74,10 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
         blue: Double(TerminalPalette.metalBgRGBA(isDark: true).z),
         alpha: 1.0
     )
-    private var lastReportedGridSize: (UInt16, UInt16) = (0, 0)
+    private var resizeCoordinator = TerminalResizeCoordinator()
     private var pendingResizeWorkItem: DispatchWorkItem?
     private var lastDrawableSize: CGSize = .zero
+    var fitEnabled: Bool = true
     private var lastVisibleCursor: (col: UInt16, row: UInt16, cols: UInt16, rows: UInt16)?
     private var cursorHiddenSince: CFTimeInterval?
     private var cursorHeldInGrace: Bool = false
@@ -195,6 +199,10 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
         }
     }
 
+    func setSuspendResize(_ suspended: Bool) {
+        applyResizeAction(resizeCoordinator.setSuspended(suspended, now: CACurrentMediaTime()))
+    }
+
     func handleDrawableSizeChange(_ size: CGSize, immediate: Bool = false) {
         guard size.width > 0, size.height > 0 else { return }
         if size != lastDrawableSize {
@@ -204,26 +212,52 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
         scheduleGeometryUpdate(for: size, immediate: immediate)
     }
 
-    private func scheduleGeometryUpdate(for size: CGSize, immediate: Bool) {
-        let cols = UInt16(max(10, min(500, Int(floor(size.width / CGFloat(atlas.cellPixelWidth))))))
-        let rows = UInt16(max(4, min(200, Int(floor(size.height / CGFloat(atlas.cellPixelHeight))))))
-        guard (cols, rows) != lastReportedGridSize else { return }
+    private func gridSize(for drawableSize: CGSize) -> TerminalGridSize? {
+        TerminalGridSize.clamped(
+            viewportWidthPx: Double(drawableSize.width),
+            viewportHeightPx: Double(drawableSize.height),
+            cellWidthPx: atlas.cellPixelWidth,
+            cellHeightPx: atlas.cellPixelHeight
+        )
+    }
 
-        pendingResizeWorkItem?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                if (cols, rows) != self.lastReportedGridSize {
-                    self.lastReportedGridSize = (cols, rows)
-                    self.onGridGeometryChanged?(cols, rows)
+    private func scheduleGeometryUpdate(for size: CGSize, immediate: Bool) {
+        guard let target = gridSize(for: size) else { return }
+        let action = resizeCoordinator.noteViewport(
+            target,
+            immediate: immediate,
+            now: CACurrentMediaTime()
+        )
+        applyResizeAction(action)
+    }
+
+    private func applyResizeAction(_ action: TerminalResizeCoordinator.Action) {
+        switch action {
+        case .none:
+            break
+        case .cancelPending:
+            pendingResizeWorkItem?.cancel()
+            pendingResizeWorkItem = nil
+        case .emitNow(let target):
+            pendingResizeWorkItem?.cancel()
+            pendingResizeWorkItem = nil
+            onGridGeometryChanged?(target.cols, target.rows)
+        case .schedule(let generation, let delaySeconds):
+            pendingResizeWorkItem?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.pendingResizeWorkItem = nil
+                    if let target = self.resizeCoordinator.fireScheduled(
+                        generation: generation,
+                        now: CACurrentMediaTime()
+                    ) {
+                        self.onGridGeometryChanged?(target.cols, target.rows)
+                    }
                 }
             }
-        }
-        pendingResizeWorkItem = work
-        if immediate || lastReportedGridSize == (0, 0) {
-            DispatchQueue.main.async(execute: work)
-        } else {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06, execute: work)
+            pendingResizeWorkItem = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + delaySeconds, execute: work)
         }
     }
 
@@ -232,6 +266,14 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
     }
 
     func draw(in view: MTKView) {
+        let scale = max(view.contentScaleFactor, UIScreen.main.scale)
+        let expectedDrawable = CGSize(
+            width: floor(view.bounds.width * scale),
+            height: floor(view.bounds.height * scale)
+        )
+        if expectedDrawable.width > 0, expectedDrawable.height > 0, view.drawableSize != expectedDrawable {
+            view.drawableSize = expectedDrawable
+        }
         let sz = view.drawableSize
         if sz.width > 0, sz.height > 0, sz != lastDrawableSize {
             handleDrawableSizeChange(sz, immediate: false)
@@ -249,6 +291,18 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
             cursorHeldInGrace = false
             rebuildInstances(from: grid)
             needsRedraw = true
+        }
+
+        if let grid = currentGrid, let viewport = gridSize(for: sz) {
+            let rendered = TerminalGridSize(cols: grid.cols, rows: grid.rows)
+            if let target = resizeCoordinator.reconcile(
+                grid: rendered,
+                viewport: viewport,
+                fitEnabled: fitEnabled,
+                now: CACurrentMediaTime()
+            ) {
+                onGridGeometryChanged?(target.cols, target.rows)
+            }
         }
 
         guard needsRedraw else { return }
@@ -423,6 +477,8 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
 struct MetalTerminalView: UIViewRepresentable {
     let pointSize: CGFloat
     let isDarkMode: Bool
+    var fitEnabled: Bool = true
+    var suspendResize: Bool = false
     let pollGrid: (UInt64) -> GridBuffer?
     let onGridGeometryChanged: ((UInt16, UInt16) -> Void)?
     var onFontSizeChanged: ((CGFloat) -> Void)? = nil
@@ -448,6 +504,8 @@ struct MetalTerminalView: UIViewRepresentable {
         let view = ResizeNotifyingMTKView()
         let renderer = MetalTerminalRenderer(view: view, pointSize: pointSize)
         renderer.updateAppearance(isDark: isDarkMode)
+        renderer.fitEnabled = fitEnabled
+        renderer.setSuspendResize(suspendResize)
         renderer.pollGrid = pollGrid
         renderer.onGridGeometryChanged = onGridGeometryChanged
         view.delegate = renderer
@@ -504,6 +562,8 @@ struct MetalTerminalView: UIViewRepresentable {
         guard let renderer = context.coordinator.renderer else { return }
         renderer.pollGrid = pollGrid
         renderer.onGridGeometryChanged = onGridGeometryChanged
+        renderer.fitEnabled = fitEnabled
+        renderer.setSuspendResize(suspendResize)
         renderer.updateAppearance(isDark: isDarkMode)
         context.coordinator.onFontSizeChanged = onFontSizeChanged
         context.coordinator.onTap = onTap
@@ -520,10 +580,6 @@ struct MetalTerminalView: UIViewRepresentable {
         context.coordinator.onOpenEditor = onOpenEditor
         context.coordinator.onScrollLines = onScrollLines
         renderer.updatePointSize(pointSize, in: uiView)
-        let sz = uiView.drawableSize
-        if sz.width > 0, sz.height > 0 {
-            renderer.handleDrawableSizeChange(sz, immediate: false)
-        }
     }
 
     @MainActor

@@ -108,8 +108,6 @@ struct SessionWorkspaceView: View {
     @State private var showStdinEditor = false
     @State private var stdinEditorDraft = ""
     @State private var stdinEditorCapturedPrefixCount = 0
-    @State private var lastViewportSize: CGSize = .zero
-    @State private var lastSentGridSize: (cols: UInt16, rows: UInt16) = (0, 0)
     @State private var statusTimer = Timer.publish(every: 0.2, on: .main, in: .common).autoconnect()
 
     private enum RenameTarget: Identifiable {
@@ -216,9 +214,11 @@ struct SessionWorkspaceView: View {
                         MetalTerminalView(
                             pointSize: CGFloat(fontSize),
                             isDarkMode: colorScheme == .dark,
+                            fitEnabled: layout?.fit ?? true,
+                            suspendResize: showTabsSheet && keyboardWasActiveBeforeTabs,
                             pollGrid: { lastGen in handle.pollGrid(lastSeenGen: lastGen) },
                             onGridGeometryChanged: { cols, rows in
-                                sendResizeIfNeeded(cols: cols, rows: rows)
+                                handle.resize(cols: cols, rows: rows)
                             },
                             onFontSizeChanged: { newSize in
                                 let clamped = Double(max(8.0, min(22.0, newSize)))
@@ -313,19 +313,12 @@ struct SessionWorkspaceView: View {
                     .allowsHitTesting(errorText != nil && linkState != .live)
                 }
                 .onAppear {
-                    lastViewportSize = geo.size
                     maybeStartHandle(containerSize: geo.size)
                 }
                 .onChange(of: geo.size) { _, newSize in
-                    lastViewportSize = newSize
                     if handle == nil {
                         maybeStartHandle(containerSize: newSize)
-                    } else {
-                        reflowForContainerSize(newSize)
                     }
-                }
-                .onChange(of: fontSize) { _, _ in
-                    reflowForContainerSize(lastViewportSize)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -714,8 +707,6 @@ struct SessionWorkspaceView: View {
         optimisticDeadline = Date().addingTimeInterval(1.5)
         handle?.focusTab(tabPosition: tab.position, tabId: tab.tabId)
         persistCurrentLocation(tabPosition: tab.position, paneId: nil)
-        lastSentGridSize = (0, 0)
-        reflowForContainerSize(lastViewportSize)
     }
 
     private func selectPane(_ pane: FfiPane) {
@@ -725,8 +716,6 @@ struct SessionWorkspaceView: View {
         optimisticDeadline = Date().addingTimeInterval(1.5)
         handle?.focusPane(paneId: pane.id)
         persistCurrentLocation(tabPosition: pane.tabPosition, paneId: pane.id)
-        lastSentGridSize = (0, 0)
-        reflowForContainerSize(lastViewportSize)
     }
 
     private func dispatchInputOps(_ ops: [TerminalInputOp], to handle: DriveHandle) {
@@ -1166,22 +1155,6 @@ struct SessionWorkspaceView: View {
         }
     }
 
-    private func sendResizeIfNeeded(cols: UInt16, rows: UInt16) {
-        guard let handle, cols >= 10, rows >= 4 else { return }
-        if (cols, rows) == lastSentGridSize { return }
-        lastSentGridSize = (cols, rows)
-        handle.resize(cols: cols, rows: rows)
-    }
-
-    private func reflowForContainerSize(_ containerSize: CGSize) {
-        guard containerSize.width > 20, containerSize.height > 20 else { return }
-        let scale = UIScreen.main.scale
-        let cell = GlyphAtlas.cellMetrics(pointSize: CGFloat(fontSize), contentScale: scale)
-        let cols = UInt16(max(10, min(500, Int(floor(containerSize.width * scale / CGFloat(cell.width))))))
-        let rows = UInt16(max(4, min(200, Int(floor(containerSize.height * scale / CGFloat(cell.height))))))
-        sendResizeIfNeeded(cols: cols, rows: rows)
-    }
-
     private func maybeStartHandle(containerSize: CGSize) {
         guard handle == nil, pendingInitialGeometry == nil,
               containerSize.width > 20, containerSize.height > 20 else { return }
@@ -1191,7 +1164,6 @@ struct SessionWorkspaceView: View {
         let cols = UInt16(max(10, min(500, Int(floor(containerSize.width * scale / CGFloat(cell.width))))))
         let rows = UInt16(max(4, min(200, Int(floor(containerSize.height * scale / CGFloat(cell.height))))))
         pendingInitialGeometry = (cols, rows)
-        lastSentGridSize = (cols, rows)
 
         Task {
             let (hc, _) = await app.client(for: host, forceResolve: false)
@@ -1207,9 +1179,6 @@ struct SessionWorkspaceView: View {
             )
             await MainActor.run {
                 self.handle = h
-                if self.lastViewportSize.width > 20, self.lastViewportSize.height > 20 {
-                    self.reflowForContainerSize(self.lastViewportSize)
-                }
             }
         }
     }
