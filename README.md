@@ -2,7 +2,7 @@
 
 iOS SSH client for existing zellij and tmux sessions. No host server or daemon— it connects over SSH to the session socket (`direct-streamlocal` for zellij, `tmux -C` for tmux) and renders with `libghostty-vt` over Metal.
 
-[Demo & docs](https://muxed.nilcoast.com/) / [Join TestFlight beta](https://testflight.apple.com/join/GX2PcHfu) / [Writeup](https://nilcoast.com/blog/muxed/)
+[Demo & docs](https://muxed.nilcoast.com/) / [App Store](https://apps.apple.com/us/app/muxed/id6845321894) / [Writeup](https://nilcoast.com/blog/muxed/)
 
 Works with whatever runs inside the pane (shell, editor, TUI, coding agent).
 
