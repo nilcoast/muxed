@@ -467,14 +467,18 @@ struct SessionWorkspaceView: View {
                 onNewTab: {
                     handle?.newTab(name: nil)
                 },
-                onSplitRight: { tab in
-                    if tab.position != activeTabPosition {
+                onSplitRight: { tab, pane in
+                    if let pane, pane.id != effectiveActivePaneId {
+                        handle?.focusPane(paneId: pane.id)
+                    } else if tab.position != activeTabPosition {
                         handle?.focusTab(tabPosition: tab.position, tabId: tab.tabId)
                     }
                     handle?.newPane(direction: 1, name: nil)
                 },
-                onSplitDown: { tab in
-                    if tab.position != activeTabPosition {
+                onSplitDown: { tab, pane in
+                    if let pane, pane.id != effectiveActivePaneId {
+                        handle?.focusPane(paneId: pane.id)
+                    } else if tab.position != activeTabPosition {
                         handle?.focusTab(tabPosition: tab.position, tabId: tab.tabId)
                     }
                     handle?.newPane(direction: 3, name: nil)

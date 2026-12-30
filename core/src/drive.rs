@@ -678,6 +678,8 @@ impl DriveSession {
                             title: p.title,
                             command: String::new(),
                             cwd: String::new(),
+                            x: 0,
+                            y: 0,
                             cols: self.opts.cols,
                             rows: self.opts.rows,
                             content_cols: self.opts.cols,

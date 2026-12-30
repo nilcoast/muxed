@@ -1609,18 +1609,24 @@ fn merge_mobile_state_metadata(
             mobile_tab.tiled_panes = auth_tab.tiled_panes;
         }
     }
+    if !layout.panes.is_empty() && layout.panes.len() != auth_panes.len() {
+        return false;
+    }
     for pane in &mut layout.panes {
         if let Some(tab) = layout.tabs.iter().find(|t| t.position == pane.tab_position) {
             pane.tab_id = tab.tab_id;
         }
-        if let Some(auth_pane) = auth_panes.iter().find(|p| p.id == pane.id) {
-            pane.command = auth_pane.command.clone();
-            pane.cwd = auth_pane.cwd.clone();
-            pane.cols = auth_pane.cols;
-            pane.rows = auth_pane.rows;
-            pane.content_cols = auth_pane.content_cols;
-            pane.content_rows = auth_pane.content_rows;
-        }
+        let Some(auth_pane) = auth_panes.iter().find(|p| p.id == pane.id) else {
+            return false;
+        };
+        pane.command = auth_pane.command.clone();
+        pane.cwd = auth_pane.cwd.clone();
+        pane.x = auth_pane.x;
+        pane.y = auth_pane.y;
+        pane.cols = auth_pane.cols;
+        pane.rows = auth_pane.rows;
+        pane.content_cols = auth_pane.content_cols;
+        pane.content_rows = auth_pane.content_rows;
     }
     layout.tab_ids_authoritative = true;
     true
@@ -1713,6 +1719,148 @@ mod tests {
         mobile.tabs.pop();
         mobile.tab_ids_authoritative = false;
         assert!(!merge_mobile_state_metadata(&mut mobile, &auth_tabs, &[]));
+    }
+
+    #[test]
+    fn merge_mobile_state_copies_pane_coordinates_and_rejects_pane_count_change() {
+        let auth_tabs = vec![crate::discovery::TabEntry {
+            tab_id: 10,
+            position: 0,
+            name: "work".into(),
+            active: true,
+            viewport_cols: 200,
+            viewport_rows: 48,
+            display_cols: 200,
+            display_rows: 48,
+            tiled_panes: 2,
+            floating_panes: 0,
+            other_focused_clients: vec![],
+            has_bell: false,
+        }];
+        let auth_panes = vec![
+            crate::discovery::PaneEntry {
+                id: 1,
+                tab_id: 10,
+                tab_position: 0,
+                tab_name: "work".into(),
+                title: "nvim".into(),
+                command: "nvim".into(),
+                cwd: "/tmp".into(),
+                x: 0,
+                y: 1,
+                cols: 100,
+                rows: 48,
+                content_cols: 98,
+                content_rows: 46,
+                focused: true,
+                floating: false,
+                fullscreen: false,
+                exited: false,
+                exit_status: None,
+                suppressed: false,
+                cursor: None,
+            },
+            crate::discovery::PaneEntry {
+                id: 2,
+                tab_id: 10,
+                tab_position: 0,
+                tab_name: "work".into(),
+                title: "claude".into(),
+                command: "claude".into(),
+                cwd: "/tmp".into(),
+                x: 100,
+                y: 1,
+                cols: 100,
+                rows: 48,
+                content_cols: 98,
+                content_rows: 46,
+                focused: false,
+                floating: false,
+                fullscreen: false,
+                exited: false,
+                exit_status: None,
+                suppressed: false,
+                cursor: None,
+            },
+        ];
+        let mut mobile = SessionLayoutSnapshot {
+            tabs: vec![crate::discovery::TabEntry {
+                tab_id: 0,
+                position: 0,
+                name: "work".into(),
+                active: true,
+                viewport_cols: 48,
+                viewport_rows: 20,
+                display_cols: 48,
+                display_rows: 20,
+                tiled_panes: 2,
+                floating_panes: 0,
+                other_focused_clients: vec![],
+                has_bell: false,
+            }],
+            panes: vec![
+                crate::discovery::PaneEntry {
+                    id: 1,
+                    tab_id: 0,
+                    tab_position: 0,
+                    tab_name: "work".into(),
+                    title: "nvim".into(),
+                    command: String::new(),
+                    cwd: String::new(),
+                    x: 0,
+                    y: 0,
+                    cols: 48,
+                    rows: 20,
+                    content_cols: 48,
+                    content_rows: 20,
+                    focused: true,
+                    floating: false,
+                    fullscreen: false,
+                    exited: false,
+                    exit_status: None,
+                    suppressed: false,
+                    cursor: None,
+                },
+                crate::discovery::PaneEntry {
+                    id: 2,
+                    tab_id: 0,
+                    tab_position: 0,
+                    tab_name: "work".into(),
+                    title: "claude".into(),
+                    command: String::new(),
+                    cwd: String::new(),
+                    x: 0,
+                    y: 0,
+                    cols: 48,
+                    rows: 20,
+                    content_cols: 48,
+                    content_rows: 20,
+                    focused: false,
+                    floating: false,
+                    fullscreen: false,
+                    exited: false,
+                    exit_status: None,
+                    suppressed: false,
+                    cursor: None,
+                },
+            ],
+            active_tab_position: 0,
+            active_pane_id: Some(1),
+            desktop_client_connected: false,
+            desktop_size: None,
+            single_pane: true,
+            fit: true,
+            tab_ids_authoritative: false,
+        };
+
+        assert!(merge_mobile_state_metadata(&mut mobile, &auth_tabs, &auth_panes));
+        assert_eq!((mobile.panes[0].x, mobile.panes[0].y, mobile.panes[0].cols), (0, 1, 100));
+        assert_eq!((mobile.panes[1].x, mobile.panes[1].y, mobile.panes[1].cols), (100, 1, 100));
+
+        // Removing a pane must reject merge so surviving panes refresh their expanded geometry.
+        mobile.panes.pop();
+        mobile.tab_ids_authoritative = false;
+        assert!(!merge_mobile_state_metadata(&mut mobile, &auth_tabs, &auth_panes));
     }
 
     #[test]

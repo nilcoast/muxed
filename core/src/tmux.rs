@@ -25,7 +25,7 @@ const TMUX_SEP: &str = "|||";
 const WINDOWS_FMT: &str =
     "#{window_id}|||#{window_index}|||#{window_name}|||#{window_active}|||#{window_width}|||#{window_height}|||#{window_panes}|||#{window_bell_flag}";
 
-const PANES_FMT: &str = "#{pane_id}|||#{window_id}|||#{window_index}|||#{window_name}|||#{pane_title}|||#{pane_current_command}|||#{pane_current_path}|||#{pane_width}|||#{pane_height}|||#{pane_active}|||#{window_zoomed_flag}|||#{pane_dead}|||#{pane_dead_status}|||#{cursor_x}|||#{cursor_y}";
+const PANES_FMT: &str = "#{pane_id}|||#{window_id}|||#{window_index}|||#{window_name}|||#{pane_title}|||#{pane_current_command}|||#{pane_current_path}|||#{pane_width}|||#{pane_height}|||#{pane_active}|||#{window_zoomed_flag}|||#{pane_dead}|||#{pane_dead_status}|||#{cursor_x}|||#{cursor_y}|||#{pane_left}|||#{pane_top}";
 /// Parse a tmux id like `@3` or `%12` into its integer value.
 pub fn parse_tmux_id(raw: &str, prefix: char) -> Option<u32> {
     raw.trim().strip_prefix(prefix)?.parse::<u32>().ok()
@@ -116,6 +116,8 @@ pub fn parse_tmux_panes(stdout: &str, windows: Option<&[TabEntry]>) -> Vec<PaneE
                 (Ok(x), Ok(y)) => Some((y, x)),
                 _ => None,
             };
+            let x = cols.get(15).and_then(|s| s.parse::<u16>().ok()).unwrap_or(0);
+            let y = cols.get(16).and_then(|s| s.parse::<u16>().ok()).unwrap_or(0);
             Some(PaneEntry {
                 id,
                 tab_id,
@@ -124,6 +126,8 @@ pub fn parse_tmux_panes(stdout: &str, windows: Option<&[TabEntry]>) -> Vec<PaneE
                 title,
                 command,
                 cwd,
+                x,
+                y,
                 cols: width,
                 rows: height,
                 content_cols: width,
@@ -1399,15 +1403,17 @@ mod tests {
         assert_eq!((wins[0].tab_id, wins[0].position, wins[0].name.as_str(), wins[0].active), (1, 0, "main", true));
         assert_eq!((wins[1].tab_id, wins[1].position, wins[1].has_bell), (4, 1, true));
 
-        let pane_out = "%0\t@1\t1\tmain\tbash\tzsh\t/home/erik\t60\t40\t1\t0\t0\t\t5\t2\n\
+        let pane_out = "%0\t@1\t1\tmain\tbash\tzsh\t/home/erik\t60\t40\t1\t0\t0\t\t5\t2\t0\t0\n\
+                        %1\t@1\t1\tmain\tvim\tnvim\t/home/erik\t59\t40\t0\t0\t0\t\t0\t0\t61\t0\n\
                         %2\t@4\t2\tagents\tworking: claude\tclaude\t/home/erik/dev\t120\t40\t1\t1\t0\t\t0\t10\n";
         let panes = parse_tmux_panes(pane_out, Some(&wins));
-        assert_eq!(panes.len(), 2);
-        assert_eq!((panes[0].id, panes[0].tab_id, panes[0].tab_position), (0, 1, 0));
+        assert_eq!(panes.len(), 3);
+        assert_eq!((panes[0].id, panes[0].tab_id, panes[0].tab_position, panes[0].x, panes[0].y), (0, 1, 0, 0, 0));
         assert_eq!(panes[0].cursor, Some((2, 5)));
-        assert_eq!((panes[1].id, panes[1].tab_id, panes[1].tab_position, panes[1].fullscreen), (2, 4, 1, true));
+        assert_eq!((panes[1].id, panes[1].x, panes[1].y, panes[1].cols, panes[1].rows), (1, 61, 0, 59, 40));
+        assert_eq!((panes[2].id, panes[2].tab_id, panes[2].tab_position, panes[2].fullscreen, panes[2].x, panes[2].y), (2, 4, 1, true, 0, 0));
         assert_eq!(
-            crate::agents::classify_pane_status(&panes[1]),
+            crate::agents::classify_pane_status(&panes[2]),
             crate::agents::AgentStatus::Working
         );
     }

@@ -368,7 +368,8 @@ private extension FfiSession {
     }
 }
 
-/// Stock iOS vertical tab & pane switcher for the active multiplexer session.
+/// Tab & pane switcher: pins the active tab's 2D split layout at the top,
+/// with all tabs below as compact rows (1-tap switch, wireframe button to peek panes inline).
 struct VerticalTabsSheet: View {
     @Environment(\.dismiss) private var dismiss
 
@@ -381,18 +382,32 @@ struct VerticalTabsSheet: View {
     let onSelectTab: (FfiTab) -> Void
     let onSelectPane: (FfiPane) -> Void
     let onNewTab: () -> Void
-    let onSplitRight: (FfiTab) -> Void
-    let onSplitDown: (FfiTab) -> Void
+    let onSplitRight: (FfiTab, FfiPane?) -> Void
+    let onSplitDown: (FfiTab, FfiPane?) -> Void
     let onRenameTab: (FfiTab) -> Void
     let onCloseTab: (FfiTab) -> Void
     let onRenamePane: (FfiPane) -> Void
     let onClosePane: (FfiPane) -> Void
     let onRefresh: () -> Void
 
+    @State private var expandedTabPositions: Set<UInt32> = []
+
+    private var sortedTabs: [FfiTab] {
+        tabs.sorted { $0.position < $1.position }
+    }
+
+    private var currentTab: FfiTab? {
+        sortedTabs.first(where: { $0.position == activeTabPosition }) ?? sortedTabs.first
+    }
+
+    private func panes(in tab: FfiTab) -> [FfiPane] {
+        panes.filter { $0.tabPosition == tab.position }
+    }
+
     var body: some View {
         NavigationStack {
             List {
-                if tabs.isEmpty {
+                if sortedTabs.isEmpty {
                     Section {
                         HStack(spacing: 12) {
                             ProgressView()
@@ -401,31 +416,93 @@ struct VerticalTabsSheet: View {
                         }
                     }
                 } else {
-                    ForEach(tabs, id: \.tabId) { tab in
-                        let tabPanes = panes.filter { $0.tabPosition == tab.position }
+                    if let currentTab {
+                        let currentPanes = panes(in: currentTab)
                         Section {
-                            if tabPanes.isEmpty {
-                                let isActiveTab = tab.position == activeTabPosition
+                            if currentPanes.isEmpty {
                                 Button {
                                     ZjmHaptics.light()
-                                    onSelectTab(tab)
                                     dismiss()
                                 } label: {
                                     HStack(spacing: 10) {
-                                        activeCheckmark(isActiveTab)
-                                        Text(tabLabel(tab))
+                                        activeCheckmark(true)
+                                        Text(tabLabel(currentTab))
                                             .foregroundStyle(.primary)
                                         Spacer()
                                     }
                                 }
                                 .tint(.primary)
                             } else {
-                                ForEach(tabPanes, id: \.id) { pane in
-                                    paneRow(pane, in: tab, siblingCount: tabPanes.count)
-                                }
+                                TabPaneMapView(
+                                    panes: currentPanes,
+                                    mux: mux,
+                                    isActiveTab: true,
+                                    activePaneId: activePaneId,
+                                    canClosePane: currentPanes.count > 1 || sortedTabs.count > 1,
+                                    onSelectPane: { pane in
+                                        onSelectPane(pane)
+                                        dismiss()
+                                    },
+                                    onRenamePane: { pane in
+                                        onRenamePane(pane)
+                                    },
+                                    onSplitRight: { pane in
+                                        onSplitRight(currentTab, pane)
+                                        dismiss()
+                                    },
+                                    onSplitDown: { pane in
+                                        onSplitDown(currentTab, pane)
+                                        dismiss()
+                                    },
+                                    onClosePane: { pane in
+                                        onClosePane(pane)
+                                    }
+                                )
+                                .listRowInsets(EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10))
                             }
                         } header: {
-                            tabSectionHeader(tab)
+                            tabSectionHeader(currentTab)
+                        }
+                    }
+
+                    if sortedTabs.count > 1 {
+                        Section("Tabs") {
+                            ForEach(sortedTabs, id: \.position) { tab in
+                                let tabPanes = panes(in: tab)
+                                let isActive = tab.position == currentTab?.position
+                                let isExpanded = !isActive && expandedTabPositions.contains(tab.position)
+
+                                tabListRow(tab, tabPanes: tabPanes, isActive: isActive, isExpanded: isExpanded)
+
+                                if isExpanded && !tabPanes.isEmpty {
+                                    TabPaneMapView(
+                                        panes: tabPanes,
+                                        mux: mux,
+                                        isActiveTab: false,
+                                        activePaneId: nil,
+                                        canClosePane: tabPanes.count > 1 || sortedTabs.count > 1,
+                                        onSelectPane: { pane in
+                                            onSelectPane(pane)
+                                            dismiss()
+                                        },
+                                        onRenamePane: { pane in
+                                            onRenamePane(pane)
+                                        },
+                                        onSplitRight: { pane in
+                                            onSplitRight(tab, pane)
+                                            dismiss()
+                                        },
+                                        onSplitDown: { pane in
+                                            onSplitDown(tab, pane)
+                                            dismiss()
+                                        },
+                                        onClosePane: { pane in
+                                            onClosePane(pane)
+                                        }
+                                    )
+                                    .listRowInsets(EdgeInsets(top: 8, leading: 10, bottom: 10, trailing: 10))
+                                }
+                            }
                         }
                     }
                 }
@@ -494,35 +571,7 @@ struct VerticalTabsSheet: View {
             }
             Spacer()
             Menu {
-                Button {
-                    ZjmHaptics.light()
-                    onSplitDown(tab)
-                    dismiss()
-                } label: {
-                    Label("Split Down", systemImage: "rectangle.split.1x2")
-                }
-                Button {
-                    ZjmHaptics.light()
-                    onSplitRight(tab)
-                    dismiss()
-                } label: {
-                    Label("Split Right", systemImage: "rectangle.split.2x1")
-                }
-                Button {
-                    ZjmHaptics.light()
-                    onRenameTab(tab)
-                } label: {
-                    Label("Rename Tab", systemImage: "pencil")
-                }
-                if tabs.count > 1 {
-                    Divider()
-                    Button(role: .destructive) {
-                        ZjmHaptics.warning()
-                        onCloseTab(tab)
-                    } label: {
-                        Label("Close Tab", systemImage: "trash")
-                    }
-                }
+                tabMenuActions(tab)
             } label: {
                 Image(systemName: "ellipsis.circle")
                     .font(.footnote)
@@ -532,91 +581,120 @@ struct VerticalTabsSheet: View {
         }
     }
 
-    private func paneRow(_ pane: FfiPane, in tab: FfiTab, siblingCount: Int) -> some View {
-        let isFocused = tab.position == activeTabPosition
-            && ((activePaneId != nil && pane.id == activePaneId)
-                || (activePaneId == nil && pane.focused))
-        let title = paneTitle(pane)
-        let cmd = pane.command.trimmingCharacters(in: .whitespacesAndNewlines)
-        let cmdShort = cmd.isEmpty ? nil : (cmd as NSString).lastPathComponent
-        let detail = cmdShort.map { "\($0) · \(pane.cols)×\(pane.rows)" } ?? "\(pane.cols)×\(pane.rows)"
+    private func tabListRow(
+        _ tab: FfiTab,
+        tabPanes: [FfiPane],
+        isActive: Bool,
+        isExpanded: Bool
+    ) -> some View {
+        HStack(spacing: 10) {
+            Button {
+                ZjmHaptics.light()
+                if !isActive {
+                    onSelectTab(tab)
+                }
+                dismiss()
+            } label: {
+                HStack(spacing: 10) {
+                    activeCheckmark(isActive)
 
-        return Button {
-            ZjmHaptics.light()
-            onSelectPane(pane)
-            dismiss()
-        } label: {
-            HStack(spacing: 10) {
-                activeCheckmark(isFocused)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.body.weight(isFocused ? .semibold : .regular))
+                    Text(tabLabel(tab))
+                        .font(.body.weight(isActive ? .semibold : .regular))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
 
-                    HStack(spacing: 6) {
-                        Text(detail)
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                    if tab.hasBell {
+                        Image(systemName: "bell.fill")
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                    }
 
-                        if pane.agentStatus == .exitedOk {
-                            Text("exited")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        } else if pane.agentStatus == .exitedError {
-                            Text("exited")
-                                .font(.caption2)
-                                .foregroundStyle(.red)
+                    Spacer(minLength: 4)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if isActive {
+                TabWireframeGlyph(
+                    panes: tabPanes,
+                    isActiveTab: true,
+                    activePaneId: activePaneId
+                )
+            } else if !tabPanes.isEmpty {
+                Button {
+                    ZjmHaptics.light()
+                    withAnimation(.snappy(duration: 0.2)) {
+                        if expandedTabPositions.contains(tab.position) {
+                            expandedTabPositions.remove(tab.position)
+                        } else {
+                            expandedTabPositions.insert(tab.position)
                         }
                     }
+                } label: {
+                    HStack(spacing: 5) {
+                        TabWireframeGlyph(
+                            panes: tabPanes,
+                            isActiveTab: false,
+                            activePaneId: nil
+                        )
+                        Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .padding(.vertical, 4)
+                    .padding(.leading, 8)
+                    .contentShape(Rectangle())
                 }
-
-                Spacer(minLength: 4)
+                .buttonStyle(.borderless)
+                .accessibilityLabel(isExpanded ? "Hide panes for \(tabLabel(tab))" : "Show panes for \(tabLabel(tab))")
             }
-            .contentShape(Rectangle())
         }
         .tint(.primary)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            if siblingCount > 1 || tabs.count > 1 {
+            if sortedTabs.count > 1 {
                 Button(role: .destructive) {
                     ZjmHaptics.warning()
-                    onClosePane(pane)
+                    onCloseTab(tab)
                 } label: {
                     Label("Close", systemImage: "trash")
                 }
             }
         }
         .contextMenu {
-            Button {
-                ZjmHaptics.light()
-                onRenamePane(pane)
+            tabMenuActions(tab)
+        }
+    }
+
+    @ViewBuilder
+    private func tabMenuActions(_ tab: FfiTab) -> some View {
+        Button {
+            ZjmHaptics.light()
+            onSplitDown(tab, nil)
+            dismiss()
+        } label: {
+            Label("Split Down", systemImage: "rectangle.split.1x2")
+        }
+        Button {
+            ZjmHaptics.light()
+            onSplitRight(tab, nil)
+            dismiss()
+        } label: {
+            Label("Split Right", systemImage: "rectangle.split.2x1")
+        }
+        Button {
+            ZjmHaptics.light()
+            onRenameTab(tab)
+        } label: {
+            Label("Rename Tab", systemImage: "pencil")
+        }
+        if sortedTabs.count > 1 {
+            Divider()
+            Button(role: .destructive) {
+                ZjmHaptics.warning()
+                onCloseTab(tab)
             } label: {
-                Label("Rename Pane", systemImage: "pencil")
-            }
-            Button {
-                ZjmHaptics.light()
-                onSplitRight(tab)
-                dismiss()
-            } label: {
-                Label("Split Right", systemImage: "rectangle.split.2x1")
-            }
-            Button {
-                ZjmHaptics.light()
-                onSplitDown(tab)
-                dismiss()
-            } label: {
-                Label("Split Down", systemImage: "rectangle.split.1x2")
-            }
-            if siblingCount > 1 || tabs.count > 1 {
-                Divider()
-                Button(role: .destructive) {
-                    ZjmHaptics.warning()
-                    onClosePane(pane)
-                } label: {
-                    Label("Close Pane", systemImage: "trash")
-                }
+                Label("Close Tab", systemImage: "trash")
             }
         }
     }
@@ -627,13 +705,5 @@ struct VerticalTabsSheet: View {
             .foregroundStyle(Color.accentColor)
             .opacity(active ? 1 : 0)
             .frame(width: 14)
-    }
-
-    private func paneTitle(_ pane: FfiPane) -> String {
-        let t = pane.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !t.isEmpty { return t }
-        let c = pane.command.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !c.isEmpty { return (c as NSString).lastPathComponent }
-        return mux == .tmux ? "%\(pane.id)" : "pane \(pane.id)"
     }
 }

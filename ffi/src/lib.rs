@@ -314,6 +314,10 @@ pub struct FfiPane {
     pub title: String,
     pub command: String,
     pub cwd: String,
+    pub x: u16,
+    pub y: u16,
+    pub frame_cols: u16,
+    pub frame_rows: u16,
     pub cols: u16,
     pub rows: u16,
     pub focused: bool,
@@ -334,6 +338,10 @@ impl From<PaneEntry> for FfiPane {
             title: p.title,
             command: p.command,
             cwd: p.cwd,
+            x: p.x,
+            y: p.y,
+            frame_cols: p.cols,
+            frame_rows: p.rows,
             cols: p.content_cols,
             rows: p.content_rows,
             focused: p.focused,
@@ -1543,6 +1551,8 @@ mod tests {
                 title: "working: claude".into(),
                 command: "claude".into(),
                 cwd: "/tmp".into(),
+                x: 60,
+                y: 0,
                 cols: 60,
                 rows: 24,
                 content_cols: 60,
@@ -1572,5 +1582,14 @@ mod tests {
         assert_eq!((packed.desktop_cols, packed.desktop_rows), (Some(120), Some(40)));
         assert!(packed.single_pane && !packed.fit);
         assert_eq!(packed.panes[0].agent_status, FfiAgentStatus::Working);
+        assert_eq!(
+            (
+                packed.panes[0].x,
+                packed.panes[0].y,
+                packed.panes[0].frame_cols,
+                packed.panes[0].frame_rows
+            ),
+            (60, 0, 60, 24)
+        );
     }
 }

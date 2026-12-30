@@ -469,6 +469,8 @@ mod tests {
             title: title.into(),
             command: "claude".into(),
             cwd: "/tmp".into(),
+            x: 0,
+            y: 0,
             cols: 80,
             rows: 24,
             content_cols: 80,

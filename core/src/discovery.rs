@@ -56,6 +56,8 @@ pub struct PaneEntry {
     pub title: String,
     pub command: String,
     pub cwd: String,
+    pub x: u16,
+    pub y: u16,
     pub cols: u16,
     pub rows: u16,
     pub content_cols: u16,
@@ -187,6 +189,8 @@ pub fn parse_panes_json(json: &str) -> Result<Vec<PaneEntry>, DiscoveryError> {
                 .or(raw.pane_command)
                 .unwrap_or_default(),
             cwd: raw.pane_cwd.unwrap_or_default(),
+            x: raw.pane_x,
+            y: raw.pane_y,
             cols: raw.pane_columns,
             rows: raw.pane_rows,
             content_cols: raw.pane_content_columns.unwrap_or(raw.pane_columns),
@@ -222,6 +226,10 @@ struct RawPane {
     #[serde(default)]
     pane_cwd: Option<String>,
     #[serde(default)]
+    pane_x: u16,
+    #[serde(default)]
+    pane_y: u16,
+    #[serde(default)]
     pane_columns: u16,
     #[serde(default)]
     pane_rows: u16,
@@ -256,7 +264,7 @@ pub fn parse_panes_table(text: &str) -> Vec<PaneEntry> {
                 .filter(|f| !f.is_empty())
                 .map(str::trim)
                 .collect();
-            let [tab_id, tab_pos, tab_name, pane_id, kind, title, focused, floating, exited, _x, _y, rows, cols] =
+            let [tab_id, tab_pos, tab_name, pane_id, kind, title, focused, floating, exited, x_str, y_str, rows, cols] =
                 fields[..]
             else {
                 return None;
@@ -264,6 +272,8 @@ pub fn parse_panes_table(text: &str) -> Vec<PaneEntry> {
             if kind != "terminal" {
                 return None;
             }
+            let x: u16 = x_str.parse().ok()?;
+            let y: u16 = y_str.parse().ok()?;
             let cols: u16 = cols.parse().ok()?;
             let rows: u16 = rows.parse().ok()?;
             Some(PaneEntry {
@@ -274,6 +284,8 @@ pub fn parse_panes_table(text: &str) -> Vec<PaneEntry> {
                 title: title.to_owned(),
                 command: String::new(),
                 cwd: String::new(),
+                x,
+                y,
                 cols,
                 rows,
                 content_cols: cols,
@@ -666,6 +678,7 @@ mod tests {
         assert_eq!(shell.title, "Pane #1");
         assert_eq!(shell.command, "/bin/sh");
         assert_eq!(shell.cwd, "/home/erik/dev/zellij-native");
+        assert_eq!((shell.x, shell.y), (0, 0));
         assert_eq!((shell.cols, shell.rows), (50, 25));
         assert_eq!((shell.content_cols, shell.content_rows), (50, 23));
         assert_eq!(shell.cursor, Some((1, 2)));
@@ -675,6 +688,7 @@ mod tests {
         assert_eq!(watcher.id, 1);
         assert_eq!(watcher.title, "watcher");
         assert_eq!(watcher.command, "sleep 300");
+        assert_eq!((watcher.x, watcher.y), (0, 25));
         assert!(!watcher.focused);
     }
 

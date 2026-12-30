@@ -624,5 +624,62 @@ do {
     check("reconcile stops once grid matches viewport", rMatched == nil, "got \(String(describing: rMatched))")
 }
 
+// PaneLayoutGeometry tests
+do {
+    // 1. Classic 3-pane desktop split (left vim, right-top agent, right-bottom shell)
+    //    with Zellij tab-bar offset at y=1 stripped automatically.
+    let zj = PaneLayoutGeometry.layout(for: [
+        PaneRectInput(id: 2, x: 100, y: 25, cols: 100, rows: 24, floating: false),
+        PaneRectInput(id: 0, x: 0, y: 1, cols: 100, rows: 48, floating: false),
+        PaneRectInput(id: 1, x: 100, y: 1, cols: 100, rows: 24, floating: false),
+    ])
+    check("3-pane reading order sorts top-left, top-right, bottom-right",
+          zj.tiled.map(\.id) == [0, 1, 2],
+          "got \(zj.tiled.map(\.id))")
+    check("left pane occupies full left half",
+          abs(zj.tiled[0].x - 0.0) < 0.001 && abs(zj.tiled[0].y - 0.0) < 0.001
+          && abs(zj.tiled[0].width - 0.5) < 0.001 && abs(zj.tiled[0].height - 1.0) < 0.001,
+          "got \(zj.tiled[0])")
+    check("top-right pane occupies upper right quarter",
+          abs(zj.tiled[1].x - 0.5) < 0.001 && abs(zj.tiled[1].y - 0.0) < 0.001
+          && abs(zj.tiled[1].width - 0.5) < 0.001 && abs(zj.tiled[1].height - 0.5) < 0.001,
+          "got \(zj.tiled[1])")
+    check("bottom-right pane occupies lower right quarter",
+          abs(zj.tiled[2].x - 0.5) < 0.001 && abs(zj.tiled[2].y - 0.5) < 0.001
+          && abs(zj.tiled[2].width - 0.5) < 0.001 && abs(zj.tiled[2].height - 0.5) < 0.001,
+          "got \(zj.tiled[2])")
+
+    // 2. Floating panes separated out without distorting tiled bounding box
+    let withFloat = PaneLayoutGeometry.layout(for: [
+        PaneRectInput(id: 10, x: 0, y: 0, cols: 80, rows: 40, floating: false),
+        PaneRectInput(id: 11, x: 15, y: 5, cols: 50, rows: 20, floating: true),
+    ])
+    check("floating pane separated from tiled rects",
+          withFloat.tiled.count == 1 && withFloat.tiled[0].id == 10 && withFloat.floatingIds == [11],
+          "got tiled=\(withFloat.tiled) floating=\(withFloat.floatingIds)")
+
+    // 3. Tmux 1-cell divider between splits does not trigger overlap fallback
+    let tmuxSplit = PaneLayoutGeometry.layout(for: [
+        PaneRectInput(id: 0, x: 0, y: 0, cols: 59, rows: 40, floating: false),
+        PaneRectInput(id: 1, x: 60, y: 0, cols: 60, rows: 40, floating: false),
+    ])
+    check("tmux 2-up split preserves real coordinates",
+          tmuxSplit.tiled.count == 2 && abs(tmuxSplit.tiled[1].x - 0.5) < 0.001,
+          "got \(tmuxSplit.tiled)")
+
+    // 4. Degenerate (0, 0) coordinates fall back to even non-overlapping layout
+    let missingCoords = PaneLayoutGeometry.layout(for: [
+        PaneRectInput(id: 5, x: 0, y: 0, cols: 48, rows: 20, floating: false),
+        PaneRectInput(id: 6, x: 0, y: 0, cols: 48, rows: 20, floating: false),
+        PaneRectInput(id: 7, x: 0, y: 0, cols: 48, rows: 20, floating: false),
+    ])
+    check("missing coords fall back to 3 side-by-side columns",
+          missingCoords.tiled.count == 3
+          && abs(missingCoords.tiled[0].x - 0.0) < 0.001
+          && abs(missingCoords.tiled[1].x - 1.0/3.0) < 0.001
+          && abs(missingCoords.tiled[2].x - 2.0/3.0) < 0.001,
+          "got \(missingCoords.tiled)")
+}
+
 print("\n=== Swift Input Suite: \(passed) passed, \(failed) failed ===")
 if failed > 0 { exit(1) }
